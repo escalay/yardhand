@@ -707,6 +707,21 @@ describe('arguments and links', () => {
     await client.close()
   })
 
+  it('leaves a link the upstream publishes as open for writing as it is, and still rewrites the rest', async () => {
+    const upstreamOrigin = new URL(upstream.url).origin
+    const upload = `${upstreamOrigin}/uploads/k3y?part=1`
+    const run = await api(OWNER, '/api/calls', {
+      method: 'POST',
+      body: {
+        tool: 'fixture.echo',
+        arguments: { text: `put it at ${upload}, then read ${upstreamOrigin}/files/a.txt and ${upstreamOrigin}/notes` },
+      },
+    })
+    const said = run.json.result.content[0].text as string
+    expect(said).toContain(`put it at ${upload},`)
+    expect(said).toMatch(/read http:\/\/[^ ]+\/u\/fixture\/r\/files\/a\.txt and http:\/\/[^ ]+\/u\/fixture\/r\/notes$/)
+  })
+
   it('rewrites links to the upstream host so they open through the gateway', async () => {
     const upstreamOrigin = new URL(upstream.url).origin
     const run = await api(OWNER, '/api/calls', {

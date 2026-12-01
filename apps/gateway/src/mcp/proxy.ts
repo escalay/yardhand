@@ -8,6 +8,7 @@ import type { Context } from 'hono'
 import { proxiedPath } from '../features/calls/handed.js'
 import { rewriteLinks } from '../features/calls/links.js'
 import { allows, callerOf } from '../features/clients/principals.js'
+import { openPathsOfRow } from '../features/upstreams/schema.js'
 import { originOf, ProblemError, problemResponse } from '../kit/index.js'
 import type { Services } from '../services.js'
 
@@ -76,7 +77,12 @@ export const mountProxy = (app: OpenAPIHono, { principals, upstreams, upstreamHe
     // Records link onwards to the same host: rewrite those too, so every link keeps opening through here
     if (TEXTUAL.test(response.headers.get('content-type') ?? '')) {
       const text = await response.text()
-      const rewritten = rewriteLinks(text, { upstreamUrl: upstream.url, upstreamId: id, gatewayOrigin: originOf(c) })
+      const rewritten = rewriteLinks(text, {
+        upstreamUrl: upstream.url,
+        upstreamId: id,
+        gatewayOrigin: originOf(c),
+        openPaths: openPathsOfRow(upstream),
+      })
       await handed.note(principal, id, rewritten, originOf(c))
       out.delete('etag')
       return new Response(rewritten, { status: response.status, headers: out })

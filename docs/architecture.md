@@ -4,7 +4,7 @@ Layers, top to bottom: **clients** → **front doors** (`/mcp`; REST under `/api
 
 ## Call pipeline
 
-authenticate → allowlist → scope (write tools need write) → resolve (live version) → arguments checked against the schema (defaults filled) → credential (key, or OAuth token refreshed by the SDK) → adapter call (one retry for reads on a stale connection) → links rewritten to the proxy → cap (MCP only, per client) → audit (call row, sealed payload 30 days, Langfuse metadata when configured).
+authenticate → allowlist → scope (write tools need write) → resolve (live version) → arguments checked against the schema (defaults filled) → credential (key, or OAuth token refreshed by the SDK) → adapter call (one retry for reads on a stale connection) → links rewritten to the proxy (but for a path the upstream’s OpenAPI document opens for writing, such as an upload address that is its own key) → cap (MCP only, per client) → audit (call row, sealed payload 30 days, Langfuse metadata when configured).
 
 ## Flows
 

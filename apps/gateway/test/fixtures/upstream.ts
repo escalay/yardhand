@@ -250,6 +250,17 @@ export const startUpstream = async ({
       // A page behind a sign-in wall on another host, as Cloudflare Access answers
       if (new URL(request.url).pathname === '/app/page')
         return Response.redirect('https://sign-in.example.com/login?to=app', 302)
+      // Its API document: an upload address open for writing (its own key), and an open file that is only read
+      if (new URL(request.url).pathname === '/openapi.json')
+        return Response.json({
+          openapi: '3.1.0',
+          security: [{ bearer: [] }],
+          paths: {
+            '/uploads/{token}': { put: { security: [] }, get: { security: [] } },
+            '/files/{name}': { get: { security: [] } },
+            '/notes': { post: {} },
+          },
+        })
       if (new URL(request.url).pathname === '/files/record.json')
         return Response.json({ next: `${new URL(request.url).origin}/files/a.txt`, padding: 'x'.repeat(5000) })
       return handler.fetch(request)
