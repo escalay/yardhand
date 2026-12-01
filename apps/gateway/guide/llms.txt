@@ -26,7 +26,8 @@ Some upstreams say more than their tools do:
 - A **manual**: how the upstream wants its tools used. Read it once before its tools: `read_resource`
   `gateway://u/<upstream>/manual` (MCP), or `GET /api/manuals/{name}`. `GET /api/manuals` lists them; MCP clients with
   the Skills extension also get them as skills (`skill://<manual>/SKILL.md`). The gateway adds a short note at the
-  top saying how its tools and links are named here; the rest is as the upstream wrote it.
+  top saying how its tools and links are named here, and how to read the manual's other files (its links to them are
+  relative: `read_resource` `skill://<manual>/references/<file>.md`); the rest is as the upstream wrote it.
 - **Playbooks**: the upstream's step-by-step way to do one task (its MCP prompts). `search_tools` (and
   `GET /api/tools?q=…`, in `playbooks`) suggests one when it fits; `get_playbook` or
   `GET /api/playbooks/{name}/messages?topic=tides` fills it in, each argument its own query parameter as the

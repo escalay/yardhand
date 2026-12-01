@@ -306,7 +306,7 @@ const instructionsFor = (lines: string[], scope: string | undefined) => {
       ? '\n\nThis key is read-only: tools that change things are hidden (search_tools says how many matched).'
       : ''
   return lines.length
-    ? `${INSTRUCTIONS}${readOnly}\n\nConnected for you:\n${lines.join('\n')}`
+    ? `${INSTRUCTIONS}${readOnly}\n\nConnected for you (when you connected; list_upstreams is always current):\n${lines.join('\n')}`
     : `${INSTRUCTIONS}${readOnly}`
 }
 

@@ -16,17 +16,26 @@ export const noteFor = ({
   upstreamId,
   exampleTool,
   linkSchemes,
+  skillPath,
+  otherFiles = [],
 }: {
   upstreamId: string
   /** A live tool of this upstream as the upstream names it, e.g. `research_recipes`. */
   exampleTool: string | null
   linkSchemes: string[]
+  /** Where the manual's files are read (`skill://<skillPath>/<file>`), and its files besides `SKILL.md`. */
+  skillPath?: string
+  otherFiles?: string[]
 }) =>
   [
     `> Through Yardhand: this server's tools are named \`${upstreamId}.<tool>\`${exampleTool ? ` (so \`${exampleTool}\` is \`${upstreamId}.${exampleTool}\`)` : ''}.`,
     '> Run them with `call_tool`, or call them directly when they are pinned.',
     linkSchemes.length
       ? `> Links it returns (${linkSchemes.map((scheme) => `\`${scheme}://…\``).join(', ')}) are read with \`read_resource\`, as they are.`
+      : null,
+    // Its own links to them are relative (references/x.md), which nothing opens as written
+    skillPath && otherFiles.length
+      ? `> Its other files (${otherFiles.length === 1 ? `\`${otherFiles[0]}\`` : `\`${otherFiles[0]}\` and ${otherFiles.length - 1} more`}) are read with \`read_resource\` as \`skill://${skillPath}/<file>\`, e.g. \`skill://${skillPath}/${otherFiles[0]}\`.`
       : null,
   ]
     .filter(Boolean)
