@@ -21,7 +21,10 @@ export const upstreamsRepo = (db: Db) => {
         .update(upstreams)
         .set({ ...change, updatedAt: now() })
         .where(eq(upstreams.id, id)),
-    markSynced: (id: string, result: { instructions: string | null; server: string | null; toolCount: number }) =>
+    markSynced: (
+      id: string,
+      result: { instructions: string | null; server: string | null; toolCount: number; openPaths: string | null },
+    ) =>
       db
         .update(upstreams)
         .set({ ...result, status: 'live', lastError: null, syncedAt: now(), updatedAt: now() })

@@ -9,6 +9,7 @@ import { shownSchema, valueProblem } from '../packs/entries.js'
 import { effectOf } from '../tools/groups.js'
 import { isOff, needsWrite, type ToolsRepo } from '../tools/repo.js'
 import type { UpstreamsRepo } from '../upstreams/repo.js'
+import { openPathsOfRow } from '../upstreams/schema.js'
 import { endpointOf } from '../upstreams/sync.js'
 import { checkArguments } from './arguments.js'
 import { answersFor, openAsk, questionsOf, sealAsk } from './asking.js'
@@ -284,7 +285,12 @@ export const createPipeline =
       // Links point at the gateway's proxy only while it opens them for this upstream
       const result =
         origin && upstream.linkProxy
-          ? rewriteLinks(answered, { upstreamUrl: upstream.url, upstreamId: upstream.id, gatewayOrigin: origin })
+          ? rewriteLinks(answered, {
+              upstreamUrl: upstream.url,
+              upstreamId: upstream.id,
+              gatewayOrigin: origin,
+              openPaths: openPathsOfRow(upstream),
+            })
           : answered
       const durationMs = Date.now() - started
       const status = result.isError ? 'tool_error' : 'ok'

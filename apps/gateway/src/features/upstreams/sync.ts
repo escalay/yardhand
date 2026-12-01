@@ -8,6 +8,7 @@ import { ProblemError } from '../../kit/index.js'
 import type { CatalogRepo } from '../catalog/repo.js'
 import { type CatalogSummary, reconcileCatalog } from '../catalog/sync.js'
 import { hashDefinition, type ToolDefinition, type ToolsRepo } from '../tools/repo.js'
+import { readOpenPaths } from './open-paths.js'
 import type { UpstreamsRepo } from './repo.js'
 import type { UpstreamRow } from './schema.js'
 
@@ -51,9 +52,10 @@ export const createSync =
   async (id: string): Promise<SyncSummary> => {
     const upstream = await upstreams.get(id)
     if (!upstream) throw new ProblemError('not_found', { detail: `No upstream ${id}. GET /api/upstreams lists them.` })
+    const credential = await credentialOf(id)
     const listing = await adapters
       .for(upstream.kind)
-      .list(endpointOf(upstream), await credentialOf(id))
+      .list(endpointOf(upstream), credential)
       .catch(async (error: unknown) => {
         await upstreams.markFailing(id, error instanceof Error ? error.message : String(error))
         throw error
@@ -125,7 +127,13 @@ export const createSync =
 
     const toolCount = (await tools.ofUpstream(id)).filter((row) => !row.removedAt && row.liveVersion).length
     const catalogSummary = await reconcileCatalog({ catalog, upstreamId: id, listing: listing.catalog, autoLive })
-    await upstreams.markSynced(id, { instructions: listing.instructions, server: listing.server, toolCount })
+    const openPaths = await readOpenPaths(endpointOf(upstream), credential)
+    await upstreams.markSynced(id, {
+      instructions: listing.instructions,
+      server: listing.server,
+      toolCount,
+      openPaths: openPaths.length ? JSON.stringify(openPaths) : null,
+    })
     return { ...summary, catalog: catalogSummary }
   }
 

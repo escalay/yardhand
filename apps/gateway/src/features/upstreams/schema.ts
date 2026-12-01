@@ -24,6 +24,8 @@ export const upstreams = sqliteTable('upstreams', {
    * upstream whose host holds more than it should hand out (an account-wide API), so its key never fetches for a link.
    */
   linkProxy: integer('link_proxy', { mode: 'boolean' }).notNull().default(true),
+  /** Paths its OpenAPI document publishes as open for writing (JSON list of templates): their links are left as written. */
+  openPaths: text('open_paths'),
   syncedAt: text('synced_at'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
@@ -37,7 +39,11 @@ export const UPSTREAMS_MIGRATIONS = [
   'alter table upstreams add column config text',
   'alter table upstreams add column playbooks integer not null default 1',
   'alter table upstreams add column link_proxy integer not null default 1',
+  'alter table upstreams add column open_paths text',
 ] as const
 
 export type UpstreamRow = typeof upstreams.$inferSelect
+/** An upstream's open write paths, as `rewriteLinks` takes them. */
+export const openPathsOfRow = (row: Pick<UpstreamRow, 'openPaths'>): string[] =>
+  row.openPaths ? (JSON.parse(row.openPaths) as string[]) : []
 export const secretIdOf = (upstreamId: string) => `upstream:${upstreamId}`
