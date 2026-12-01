@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.7](https://github.com/escalay/yardhand/compare/v0.6.6...v0.6.7) (2026-12-01)
+
+
+### Fixes
+
+* **docker:** clear CVE-2026-137199 from the image ([#61](https://github.com/escalay/yardhand/issues/61)) ([6b21abc](https://github.com/escalay/yardhand/commit/6b21abccd99a5fd85d38ad692f37144d7fb2ee76))
+
 ## [0.6.6](https://github.com/escalay/yardhand/compare/v0.6.5...v0.6.6) (2026-12-01)
 
 
