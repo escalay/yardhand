@@ -22,7 +22,7 @@ tags=$(git ls-remote --tags --refs https://github.com/escalay/yardhand.git 'v*' 
   | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
 # A tag whose image was never pushed (a release its scan stopped, left a draft) is out to nobody: skipped
 published=$(for tag in $tags; do
-  docker manifest inspect "ghcr.io/escalay/yardhand:$tag" >/dev/null 2>&1 && echo "$tag"
+  if docker manifest inspect "ghcr.io/escalay/yardhand:$tag" >/dev/null 2>&1; then echo "$tag"; fi
 done)
 last=$(echo "$published" | tail -n 1)
 [ -n "$last" ] || { echo "upgrade: couldn't list the published releases" >&2; exit 1; }

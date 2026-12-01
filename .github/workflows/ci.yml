@@ -75,7 +75,7 @@ jobs:
             | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
           # As scripts/smoke-upgrade.sh: a tag whose image was never pushed is out to nobody
           published=$(for tag in $tags; do
-            docker manifest inspect "ghcr.io/escalay/yardhand:$tag" >/dev/null 2>&1 && echo "$tag"
+            if docker manifest inspect "ghcr.io/escalay/yardhand:$tag" >/dev/null 2>&1; then echo "$tag"; fi
           done)
           last=$(echo "$published" | tail -n 1)
           # Older than the last one, which the self-hosting job starts from, and still able to update in one step
