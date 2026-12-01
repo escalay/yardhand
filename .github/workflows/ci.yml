@@ -71,8 +71,12 @@ jobs:
           WHICH: ${{ steps.plan.outputs.older }}
         run: |
           least=$(jq -r .upgradeFrom deploy/release.json)
-          published=$(git ls-remote --tags --refs https://github.com/escalay/yardhand.git 'v*' | sed 's|.*refs/tags/v||' \
+          tags=$(git ls-remote --tags --refs https://github.com/escalay/yardhand.git 'v*' | sed 's|.*refs/tags/v||' \
             | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          # As scripts/smoke-upgrade.sh: a tag whose image was never pushed is out to nobody
+          published=$(for tag in $tags; do
+            docker manifest inspect "ghcr.io/escalay/yardhand:$tag" >/dev/null 2>&1 && echo "$tag"
+          done)
           last=$(echo "$published" | tail -n 1)
           # Older than the last one, which the self-hosting job starts from, and still able to update in one step
           older=$(echo "$published" | awk -v least="$least" -v last="$last" '
