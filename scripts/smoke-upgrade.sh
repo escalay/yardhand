@@ -16,10 +16,7 @@ work="$(mktemp -d)"
 registry=yardhand-upgrade-registry
 repo=localhost:5598/yardhand
 export COMPOSE_PROJECT_NAME=yardhand-upgrade
-# The releases that are out, oldest first: asked of the tags, since on a release's own pull request the version in
-# this tree is one that isn't published yet
-published=$(git ls-remote --tags --refs https://github.com/escalay/yardhand.git 'v*' | sed 's|.*refs/tags/v||' \
-  | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+published=$("$root/scripts/released.sh")
 last=$(echo "$published" | tail -n 1)
 [ -n "$last" ] || { echo "upgrade: couldn't list the published releases" >&2; exit 1; }
 # UPGRADE_OLDER=skip leaves the older releases to someone else (CI runs each as its own job, side by side)

@@ -21,8 +21,9 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/gateway/package.json apps/gateway/
 # The kit is vendored in src/kit, so the install needs no other registry
+# npm and npx came with the base image and are never run here: gone, with what they bundle (a scan's findings)
 RUN pnpm install --frozen-lockfile --prod --filter "gateway..." --ignore-scripts \
-  && rm -rf /root/.local/share/pnpm /root/.cache
+  && rm -rf /root/.local/share/pnpm /root/.cache /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY apps/gateway apps/gateway
 COPY --from=web /repo/apps/web/dist apps/web/dist
 WORKDIR /repo/apps/gateway
