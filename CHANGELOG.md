@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.8](https://github.com/escalay/yardhand/compare/v0.6.7...v0.6.8) (2026-12-01)
+
+
+### Fixes
+
+* **manuals:** say how to open a manual's other files, and that the connected list is as of connecting ([#63](https://github.com/escalay/yardhand/issues/63)) ([e8f8d80](https://github.com/escalay/yardhand/commit/e8f8d805bb29746bcba9b964090047410c5a9b70))
+
 ## [0.6.7](https://github.com/escalay/yardhand/compare/v0.6.6...v0.6.7) (2026-12-01)
 
 
