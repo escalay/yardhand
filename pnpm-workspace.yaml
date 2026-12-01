@@ -4,6 +4,11 @@ packages:
 
 # A new version of a dependency is installable a week after it was published: time for a bad release to be caught
 minimumReleaseAge: 10080
+# A security fix doesn't wait the week: CVE-2026-137199 (cross-spawn before 7.1.0, through @modelcontextprotocol/client)
+minimumReleaseAgeExclude:
+  - cross-spawn
+overrides:
+  cross-spawn: ^7.1.0
 
 # Packages that ship prebuilt binaries as optional packages: nothing to build, so pnpm skips their scripts
 allowBuilds:
