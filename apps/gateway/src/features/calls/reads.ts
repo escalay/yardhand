@@ -91,7 +91,8 @@ export const createReads = ({
   }
 
   /** How a manual's tools and links are reached through the gateway. */
-  const noteOf = async (upstreamId: string, manualText: string) => {
+  const noteOf = async (upstreamId: string, content: ManualContent) => {
+    const manualText = content.files['SKILL.md'] ?? ''
     const own = await tools.listLive({ upstreams: [upstreamId], limit: 2000 })
     // The example is the tool the manual names first, so the note and the manual agree
     const mentioned = own
@@ -106,7 +107,15 @@ export const createReads = ({
     const schemes = [
       ...new Set(links.map((link) => schemeOf(link.remoteName)).filter((scheme): scheme is string => Boolean(scheme))),
     ]
-    return noteFor({ upstreamId, exampleTool: exampleTool?.remoteName ?? null, linkSchemes: schemes })
+    return noteFor({
+      upstreamId,
+      exampleTool: exampleTool?.remoteName ?? null,
+      linkSchemes: schemes,
+      skillPath: skillPathOf(upstreamId, content),
+      otherFiles: Object.keys(content.files)
+        .filter((path) => path !== 'SKILL.md')
+        .sort(),
+    })
   }
 
   /** A manual's files as agents read them, if this client may read it; nothing is logged. */
@@ -114,7 +123,7 @@ export const createReads = ({
     const item = await catalog.live('manual', name)
     const row = item && holds(principal, item) ? await reachable(principal, item.upstreamId) : undefined
     if (!item || !row) return undefined
-    const note = await noteOf(item.upstreamId, (item.content as ManualContent).files['SKILL.md'] ?? '')
+    const note = await noteOf(item.upstreamId, item.content as ManualContent)
     return { item, upstream: row, note, files: agentFilesOf(item.content as ManualContent, note) }
   }
 

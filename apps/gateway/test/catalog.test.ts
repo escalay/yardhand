@@ -143,6 +143,10 @@ describe('reads, over REST', () => {
     expect((await api(agentKey, '/api/resources?uri=gateway://u/fixture/manual')).json.contents[0].text).toContain(
       'Through Yardhand',
     )
+    // The manual links its other files relatively; the note says how to open them, and that way works
+    expect((await api(agentKey, '/api/resources?uri=gateway://u/fixture/manual')).json.contents[0].text).toContain(
+      'Its other files (`references/notes.md`) are read with `read_resource` as `skill://fixture/<file>`, e.g. `skill://fixture/references/notes.md`.',
+    )
     expect(
       (await api(agentKey, '/api/resources?uri=skill://fixture/references/notes.md')).json.contents[0].text,
     ).toContain('# Notes')
@@ -289,6 +293,10 @@ describe('what agents get over MCP', () => {
   it('tells tool-only clients about manuals, playbooks and links through the meta-tools', async () => {
     const client = await mcp(agentKey)
     expect(client.getInstructions()).toContain('fixture: Fixture (2 tools, 2 playbooks) [manual]')
+    // Fixed when the client connected: it points at what stays current
+    expect(client.getInstructions()).toContain(
+      'Connected for you (when you connected; list_upstreams is always current):',
+    )
     const upstreams = text(await client.callTool({ name: 'list_upstreams', arguments: {} }))
     expect(upstreams).toContain('Manual: read_resource "gateway://u/fixture/manual"')
     const described = text(await client.callTool({ name: 'describe_tool', arguments: { name: 'fixture.echo' } }))
