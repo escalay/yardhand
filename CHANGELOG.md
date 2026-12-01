@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.6](https://github.com/escalay/yardhand/compare/v0.6.5...v0.6.6) (2026-12-01)
+
+
+### Fixes
+
+* **calls:** leave an upstream's open upload links as it wrote them ([#59](https://github.com/escalay/yardhand/issues/59)) ([bf4d5c2](https://github.com/escalay/yardhand/commit/bf4d5c216a6837acf1c625f3fc668cdf630a0cce))
+
 ## [0.6.5](https://github.com/escalay/yardhand/compare/v0.6.4...v0.6.5) (2026-11-25)
 
 
