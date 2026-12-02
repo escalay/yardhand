@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.9](https://github.com/escalay/yardhand/compare/v0.6.8...v0.6.9) (2026-12-02)
+
+
+### Chores
+
+* ask release-please for 0.6.9 ([#68](https://github.com/escalay/yardhand/issues/68)) ([93c1fde](https://github.com/escalay/yardhand/commit/93c1fde5f030b98a04779c73109ee507c2290242))
+
 ## [0.6.8](https://github.com/escalay/yardhand/compare/v0.6.7...v0.6.8) (2026-12-01)
 
 
