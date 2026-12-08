@@ -9,12 +9,13 @@ describe('trace sender', () => {
       publicKey: 'pk',
       secretKey: 'sk',
       fetchImpl: (async (url: string, init: RequestInit) => {
-        expect(url).toBe('https://langfuse.example.test/api/public/ingestion')
+        expect(url).toBe('https://langfuse.example.test/api/public/otel/v1/traces')
+        expect((init.headers as Record<string, string>)['x-langfuse-ingestion-version']).toBe('4')
         expect((init.headers as Record<string, string>).authorization).toBe(
           `Basic ${Buffer.from('pk:sk').toString('base64')}`,
         )
         bodies.push(JSON.parse(String(init.body)))
-        return new Response('{}', { status: 207 })
+        return new Response('{}', { status: 200 })
       }) as never,
     })
     sender.send({
@@ -30,18 +31,18 @@ describe('trace sender', () => {
     })
     await sender.flush()
     sender.stop()
-    const [batch] = bodies as { batch: { type: string; body: Record<string, unknown> }[] }[]
-    expect(batch?.batch[0]).toMatchObject({
-      type: 'trace-create',
-      body: {
-        id: 'call_1',
-        userId: 'laptops',
-        environment: 'yardhand',
-        metadata: { tool: 'cookbook.search_recipes', status: 'ok' },
-      },
+    const [body] = bodies as {
+      resourceSpans: { scopeSpans: { spans: { attributes: { key: string; value: { stringValue?: string } }[] }[] }[] }[]
+    }[]
+    const span = body?.resourceSpans[0]?.scopeSpans[0]?.spans[0]
+    const attributes = Object.fromEntries((span?.attributes ?? []).map((a) => [a.key, a.value.stringValue]))
+    expect(attributes).toMatchObject({
+      'langfuse.user.id': 'laptops',
+      'langfuse.environment': 'yardhand',
+      'langfuse.observation.metadata.tool': 'cookbook.search_recipes',
+      'langfuse.observation.metadata.status': 'ok',
     })
-    expect(Object.keys(batch?.batch[0]?.body ?? {})).not.toContain('input')
-    expect(Object.keys(batch?.batch[0]?.body ?? {})).not.toContain('output')
+    expect(Object.keys(attributes).some((key) => /input|output/.test(key))).toBe(false)
     await sender.flush()
     expect(bodies).toHaveLength(1)
   })
