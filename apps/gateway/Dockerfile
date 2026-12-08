@@ -4,7 +4,7 @@
 
 # The browser app, built once and copied in as static files. pnpm comes from a lockfile (container/pnpm), so npm
 # checks it against a hash.
-FROM --platform=$BUILDPLATFORM node:26-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072 AS web
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web
 COPY apps/gateway/container/pnpm /opt/pnpm
 RUN npm ci --prefix /opt/pnpm && ln -s /opt/pnpm/node_modules/.bin/pnpm /usr/local/bin/pnpm
 WORKDIR /repo
@@ -14,7 +14,7 @@ RUN pnpm install --frozen-lockfile --filter "@yardhand/web..." --ignore-scripts
 COPY apps/web apps/web
 RUN pnpm --filter @yardhand/web exec vite build
 
-FROM node:26-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 COPY apps/gateway/container/pnpm /opt/pnpm
 RUN npm ci --prefix /opt/pnpm && ln -s /opt/pnpm/node_modules/.bin/pnpm /usr/local/bin/pnpm
 WORKDIR /repo
