@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.10](https://github.com/escalay/yardhand/compare/v0.6.9...v0.6.10) (2026-12-08)
+
+
+### Fixes
+
+* **calls:** send langfuse traces over otlp for v4 ([#70](https://github.com/escalay/yardhand/issues/70)) ([a05fd84](https://github.com/escalay/yardhand/commit/a05fd84f5379e9d3017fec92382265a77dba0e5a))
+
 ## [0.6.9](https://github.com/escalay/yardhand/compare/v0.6.8...v0.6.9) (2026-12-02)
 
 
