@@ -8,18 +8,31 @@ import { serve } from '@hono/node-server'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
+import { otelIdsOf } from '../src/features/calls/traces.js'
 import { hashApiKey, testDb } from '../src/kit/index.js'
 import { startUpstream } from './fixtures/upstream.js'
 
-type Event = { type: string; body: Record<string, unknown> }
-const events: Event[] = []
+type Attribute = { key: string; value: Record<string, unknown> }
+type Span = {
+  traceId: string
+  spanId: string
+  parentSpanId?: string
+  name: string
+  startTimeUnixNano: string
+  endTimeUnixNano: string
+  attributes: Attribute[]
+}
+const events: Span[] = []
+const headersSeen: Headers[] = []
 const langfuse = serve({
   hostname: '127.0.0.1',
   port: 0,
   fetch: async (request) => {
     if (new URL(request.url).pathname === '/api/public/projects') return Response.json({ data: [{ id: 'proj_1' }] })
-    events.push(...((await request.json()) as { batch: Event[] }).batch)
-    return new Response('{}', { status: 207 })
+    headersSeen.push(request.headers)
+    const body = (await request.json()) as { resourceSpans: { scopeSpans: { spans: Span[] }[] }[] }
+    events.push(...body.resourceSpans.flatMap((r) => r.scopeSpans.flatMap((s) => s.spans)))
+    return new Response('{}', { status: 200 })
   },
 })
 await new Promise<void>((resolve) => langfuse.once('listening', () => resolve()))
@@ -58,8 +71,11 @@ const sent = async () => {
   await app.services.traces?.flush()
   return events
 }
-const spanOf = (all: Event[], name: string) =>
-  all.find((event) => event.body.name === name && event.type === 'span-create')
+const spanOf = (all: Span[], name: string) => all.find((span) => span.name === name && span.parentSpanId)
+const attr = (span: Span | undefined, key: string) => {
+  const value = span?.attributes.find((a) => a.key === key)?.value
+  return value?.stringValue ?? value?.intValue ?? value?.arrayValue
+}
 
 beforeAll(async () => {
   const created = await app.request('/api/upstreams', {
@@ -79,13 +95,13 @@ describe('traces', () => {
   it('a REST call with a traceparent is a span in the caller’s trace, under the caller’s span', async () => {
     expect((await call({ traceparent: `00-${TRACE}-${SPAN}-01` }, 'rest traced')).status).toBe(200)
     const span = spanOf(await sent(), 'gateway fixture.echo')
-    expect(span?.body).toMatchObject({
-      traceId: TRACE,
-      parentObservationId: SPAN,
-      level: 'DEFAULT',
-      metadata: { tool: 'fixture.echo', upstream: 'fixture', status: 'ok' },
-    })
-    expect(Date.parse(String(span?.body.endTime))).toBeGreaterThanOrEqual(Date.parse(String(span?.body.startTime)))
+    expect(span).toMatchObject({ traceId: TRACE, parentSpanId: SPAN })
+    expect(attr(span, 'langfuse.observation.level')).toBe('DEFAULT')
+    expect(attr(span, 'langfuse.observation.metadata.tool')).toBe('fixture.echo')
+    expect(attr(span, 'langfuse.observation.metadata.status')).toBe('ok')
+    expect(attr(span, 'langfuse.trace.name')).toBeUndefined()
+    expect(BigInt(span?.endTimeUnixNano ?? 0) >= BigInt(span?.startTimeUnixNano ?? 1)).toBe(true)
+    expect(headersSeen.at(-1)?.get('x-langfuse-ingestion-version')).toBe('4')
   })
 
   it('an MCP call carrying _meta.traceparent joins the agent’s trace too', async () => {
@@ -103,11 +119,9 @@ describe('traces', () => {
     })
     expect(result.isError).toBeFalsy()
     await client.close()
-    expect(spanOf(await sent(), 'gateway fixture.echo')?.body).toMatchObject({
-      traceId: TRACE,
-      parentObservationId: 'aaaaaaaaaaaaaaaa',
-      metadata: { via: 'mcp' },
-    })
+    const span = spanOf(await sent(), 'gateway fixture.echo')
+    expect(span).toMatchObject({ traceId: TRACE, parentSpanId: 'aaaaaaaaaaaaaaaa' })
+    expect(attr(span, 'langfuse.observation.metadata.via')).toBe('mcp')
   })
 
   it('a call without one, or with a broken one, stays a trace of its own', async () => {
@@ -116,15 +130,25 @@ describe('traces', () => {
     await call({ traceparent: '00-00000000000000000000000000000000-00f067aa0ba902b7-01' }, 'zeros')
     await call({ traceparent: 'not a trace' }, 'broken')
     const all = await sent()
-    expect(all.map((event) => event.type)).toEqual(['trace-create', 'trace-create', 'trace-create'])
+    expect(all).toHaveLength(3)
+    for (const span of all) {
+      expect(span.parentSpanId).toBeUndefined()
+      expect(attr(span, 'langfuse.trace.name')).toBe('call fixture.echo')
+      expect(attr(span, 'langfuse.environment')).toBe('yardhand')
+    }
   })
 
   it('links each call to its trace: inside the caller’s trace, or its own', async () => {
     const page = await app.request('/api/calls?limit=10', { headers: { authorization: `Bearer ${OWNER}` } })
     const calls = ((await page.json()) as { _embedded: { calls: { id: string; traceUrl: string | null }[] } })._embedded
       .calls
-    const traced = calls.filter((call) => call.traceUrl?.includes(`/traces/${TRACE}?observation=${call.id}`))
-    const own = calls.filter((call) => call.traceUrl?.endsWith(`/project/proj_1/traces/${call.id}`))
+    const traced = calls.filter((call) =>
+      call.traceUrl?.endsWith(`/traces/${TRACE}?observation=${otelIdsOf(call.id).spanId}`),
+    )
+    const own = calls.filter((call) => {
+      const ids = otelIdsOf(call.id)
+      return call.traceUrl?.endsWith(`/project/proj_1/traces/${ids.traceId}?observation=${ids.spanId}`)
+    })
     expect(traced).toHaveLength(2)
     expect(own).toHaveLength(3)
   })

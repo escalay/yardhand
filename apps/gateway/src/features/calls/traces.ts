@@ -4,7 +4,7 @@
  * drops traces, never calls.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 
 /** The caller's W3C trace context: its trace and the span the call happened in. */
 export type TraceParent = { traceId: string; parentId: string }
@@ -18,9 +18,18 @@ export const parseTraceparent = (value: string | null | undefined): TraceParent 
   return { traceId: match[1], parentId: match[2] }
 }
 
+/** A call's OpenTelemetry ids, derived from its call id: its own trace id and its span id. */
+export const otelIdsOf = (callId: string) => {
+  const hash = createHash('sha256').update(callId).digest('hex')
+  return { traceId: hash.slice(0, 32), spanId: hash.slice(32, 48) }
+}
+
 /** Where a call's trace opens: the caller's trace at the call's span, or the call's own trace. */
-export const traceUrlOf = (tracesUrl: string | null, call: { id: string; traceId: string | null }) =>
-  tracesUrl ? (call.traceId ? `${tracesUrl}/${call.traceId}?observation=${call.id}` : `${tracesUrl}/${call.id}`) : null
+export const traceUrlOf = (tracesUrl: string | null, call: { id: string; traceId: string | null }) => {
+  if (!tracesUrl) return null
+  const ids = otelIdsOf(call.id)
+  return `${tracesUrl}/${call.traceId ?? ids.traceId}?observation=${ids.spanId}`
+}
 
 /** The trace context of the request being served: set once per `/api` request, read where calls are recorded. */
 export const traceContext = new AsyncLocalStorage<TraceParent | null>()
@@ -49,40 +58,54 @@ const metadataOf = (trace: CallTrace) => ({
   client: trace.client,
 })
 
-/** A call with the caller's trace context is a span in the caller's trace; one without is a trace of its own. */
-export const eventOf = (trace: CallTrace) =>
-  trace.parent
-    ? {
-        id: randomUUID(),
-        timestamp: trace.at,
-        type: 'span-create',
-        body: {
-          id: trace.callId,
-          traceId: trace.parent.traceId,
-          parentObservationId: trace.parent.parentId,
-          name: `gateway ${trace.tool}`,
-          startTime: new Date(Date.parse(trace.at) - trace.durationMs).toISOString(),
-          endTime: trace.at,
-          environment: 'yardhand',
-          level: trace.status === 'ok' ? 'DEFAULT' : trace.status === 'tool_error' ? 'WARNING' : 'ERROR',
-          ...(trace.status === 'ok' ? {} : { statusMessage: trace.status }),
-          metadata: metadataOf(trace),
-        },
-      }
-    : {
-        id: randomUUID(),
-        timestamp: trace.at,
-        type: 'trace-create',
-        body: {
-          id: trace.callId,
-          name: `call ${trace.tool}`,
-          timestamp: trace.at,
-          userId: trace.client,
-          environment: 'yardhand',
-          tags: [trace.upstream ?? 'none', trace.status, trace.via],
-          metadata: metadataOf(trace),
-        },
-      }
+type OtelValue = { stringValue: string } | { intValue: string } | { arrayValue: { values: { stringValue: string }[] } }
+
+const otelValue = (value: string | number | string[]): OtelValue =>
+  Array.isArray(value)
+    ? { arrayValue: { values: value.map((stringValue) => ({ stringValue })) } }
+    : typeof value === 'number'
+      ? { intValue: String(Math.round(value)) }
+      : { stringValue: value }
+
+const nanos = (ms: number) => `${BigInt(Math.round(ms)) * 1_000_000n}`
+
+/**
+ * A call as one OTLP span. With the caller's trace context it is a child span in the caller's trace and leaves the
+ * trace's name, user and tags to the caller; without one it is the root of its own trace.
+ */
+export const spanOf = (trace: CallTrace) => {
+  const ids = otelIdsOf(trace.callId)
+  const endMs = Date.parse(trace.at)
+  const attributes: Record<string, string | number | string[]> = {
+    'langfuse.environment': 'yardhand',
+    'langfuse.observation.level':
+      trace.status === 'ok' ? 'DEFAULT' : trace.status === 'tool_error' ? 'WARNING' : 'ERROR',
+    ...(trace.status === 'ok' ? {} : { 'langfuse.observation.status_message': trace.status }),
+    ...Object.fromEntries(
+      Object.entries(metadataOf(trace))
+        .filter(([, value]) => value !== null)
+        .map(([key, value]) => [`langfuse.observation.metadata.${key}`, value as string | number]),
+    ),
+    ...(trace.parent
+      ? {}
+      : {
+          'langfuse.trace.name': `call ${trace.tool}`,
+          'langfuse.user.id': trace.client,
+          'langfuse.trace.tags': [trace.upstream ?? 'none', trace.status, trace.via],
+        }),
+  }
+  return {
+    traceId: trace.parent?.traceId ?? ids.traceId,
+    spanId: ids.spanId,
+    ...(trace.parent ? { parentSpanId: trace.parent.parentId } : {}),
+    name: trace.parent ? `gateway ${trace.tool}` : `call ${trace.tool}`,
+    kind: 2,
+    startTimeUnixNano: nanos(endMs - trace.durationMs),
+    endTimeUnixNano: nanos(endMs),
+    attributes: Object.entries(attributes).map(([key, value]) => ({ key, value: otelValue(value) })),
+    status: { code: trace.status === 'ok' ? 1 : 2 },
+  }
+}
 
 const FLUSH_MS = 5000
 const MAX_QUEUE = 1000
@@ -105,11 +128,19 @@ export const createTraceSender = ({
     if (!queue.length) return
     const batch = queue
     queue = []
-    const body = { batch: batch.map(eventOf) }
-    const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/public/ingestion`, {
+    const body = {
+      resourceSpans: [
+        {
+          resource: { attributes: [{ key: 'service.name', value: { stringValue: 'yardhand' } }] },
+          scopeSpans: [{ scope: { name: 'yardhand.calls' }, spans: batch.map(spanOf) }],
+        },
+      ],
+    }
+    const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/public/otel/v1/traces`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
+        'x-langfuse-ingestion-version': '4',
         authorization: `Basic ${Buffer.from(`${publicKey}:${secretKey}`).toString('base64')}`,
       },
       body: JSON.stringify(body),
@@ -118,7 +149,7 @@ export const createTraceSender = ({
       log(`traces: ${batch.length} dropped (${error instanceof Error ? error.message : String(error)})`)
       return null
     })
-    if (response && !response.ok && response.status !== 207) log(`traces: Langfuse answered ${response.status}`)
+    if (response && !response.ok) log(`traces: Langfuse answered ${response.status}`)
   }
   const auth = `Basic ${Buffer.from(`${publicKey}:${secretKey}`).toString('base64')}`
   let project: Promise<string | null> | null = null
