@@ -18,6 +18,9 @@ export const feature: Feature = {
     app.openapi(routes.remove, handle.remove)
     app.openapi(routes.sync, handle.sync)
     app.openapi(routes.accounts, handle.accounts)
+    app.openapi(routes.enroll, handle.enroll)
+    app.openapi(routes.revoke, handle.revoke)
+    app.openapi(routes.swap, handle.swap)
   },
   tools: [],
 }

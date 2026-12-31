@@ -33,6 +33,7 @@ import { contextOf, type MeaningSearch, openRouterMeaning } from './features/too
 import { toolsRepo } from './features/tools/repo.js'
 import type { Updates } from './features/updates/index.js'
 import { upstreamsRepo } from './features/upstreams/repo.js'
+import { createRotation } from './features/upstreams/rotation.js'
 import { secretIdOf, type UpstreamRow } from './features/upstreams/schema.js'
 import { createSync, endpointOf } from './features/upstreams/sync.js'
 import { createWatcher } from './features/upstreams/watch.js'
@@ -340,6 +341,7 @@ export const createServices = async ({
     vault,
     clients,
     upstreams,
+    rotation: createRotation(upstreams, vault, adapters, watcher),
     tools,
     catalog,
     searches,

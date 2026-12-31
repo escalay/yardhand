@@ -5,7 +5,7 @@ import type { Context } from 'hono'
 import { COMPOSIO_MCP, COMPOSIO_REST } from '../../adapters/composio.js'
 import type { Credential } from '../../adapters/index.js'
 import { SAMPLE_URL } from '../../adapters/sample.js'
-import { linksOf, originOf, ProblemError } from '../../kit/index.js'
+import { linksOf, originOf, ProblemError, showOnce } from '../../kit/index.js'
 import type { Services } from '../../services.js'
 import { allows, callerOf, holds, type Principal, requireOwner, seenBy, shownAs } from '../clients/principals.js'
 import { connectionSecretOf } from '../connections/provider.js'
@@ -173,6 +173,29 @@ export const upstreamsHandlers = (services: Services) => {
   }
   const syncQuietly = async (id: string) => sync(id).catch(() => null)
 
+  const enroll: RouteHandler<Routes['enroll']> = async (c) => {
+    requireOwner(c)
+    const { id } = c.req.valid('param')
+    const token = await services.rotation.enroll(id)
+    showOnce(c, 'The token was shown once. Enroll this upstream again if you lost it.')
+    c.header('cache-control', 'private, no-store')
+    return c.json({ token, _links: linksOf(originOf(c), { self: `${PATH}/${id}/rotation` }) }, 200)
+  }
+  const revoke: RouteHandler<Routes['revoke']> = async (c) => {
+    requireOwner(c)
+    await services.rotation.revoke(c.req.valid('param').id)
+    return c.body(null, 204)
+  }
+  const swap: RouteHandler<Routes['swap']> = async (c) => {
+    const { id } = c.req.valid('param')
+    const { expected, replacement } = c.req.valid('json')
+    const token = /^Bearer (rotate_[\w-]{32})$/i.exec(c.req.header('authorization') ?? '')?.[1]
+    if (!token || c.req.header('x-gateway-pack'))
+      throw new ProblemError('unauthorized', { detail: 'Use the upstream rotation token at the gateway root.' })
+    await services.rotation.swap(id, token, expected, replacement)
+    return c.json({ id, _links: linksOf(originOf(c), { self: `/api/rotate-upstream/${id}` }) }, 200)
+  }
+
   const list: RouteHandler<Routes['list']> = async (c) => {
     const principal = await principalOf(c)
     const origin = originOf(c)
@@ -291,6 +314,7 @@ export const upstreamsHandlers = (services: Services) => {
       ...(change.auth === undefined ? {} : { auth: change.auth.type, authHeader: change.auth.header ?? null }),
     })
     if (change.auth) await storeAuth(id, change.auth)
+    else if (change.url !== undefined || change.enabled === false) await services.rotation.revoke(id)
     // A new title changes what its tools are about for search
     if (change.title !== undefined) void meaning?.refresh()
     if (change.url || change.auth || change.http || change.composio) {
@@ -367,5 +391,5 @@ export const upstreamsHandlers = (services: Services) => {
     const found = await probeUpstream({ adapters, url, auth, taken })
     return c.json({ ...found, _links: linksOf(originOf(c), { self: `${PATH}/probe`, create: PATH }) }, 200)
   }
-  return { list, get, create, update, remove, sync: syncOne, accounts, probe }
+  return { list, get, create, update, remove, sync: syncOne, accounts, probe, enroll, revoke, swap }
 }

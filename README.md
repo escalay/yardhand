@@ -61,6 +61,8 @@ claude mcp add --transport http --scope user gw https://your-yardhand.example/mc
 Scripts use REST: `GET /api/tools?q=…` to find a tool, `POST /api/calls` to run it, or the typed client in
 [`packages/client`](packages/client). The API is described at `/docs`, and agents read `/llms.txt`.
 
+To let a scheduled job replace a single MCP server's bearer key, see [Rotate an upstream key](docs/rotation.md).
+
 ## How it fits together
 
 ```mermaid

@@ -61,6 +61,10 @@ Copy is plain and specific; every error says where, why and what to do (the prob
 - **Claim**: the first owner making a new instance theirs with the setup code from its log (`POST /api/session/claim`).
 - **Sample tools**: an upstream of kind `sample` with three harmless built-in tools, for trying every step of the setup.
 - **Upstream**: a server the gateway reaches (an MCP server, a REST API, Composio, or the built-in sample tools).
+- **Rotation token**: the owner delegates an MCP upstream's bearer key replacement to a job. Only
+  `POST /api/rotate-upstream/{id}` accepts it. The sealed credential holds the token hash and enrolled URL.
+  `features/upstreams/rotation.ts` checks the replacement before changing the vault and draining the previous
+  pooled client. Keep these credentials out of gateway client keys and tool arguments. See [rotation](docs/rotation.md).
 - **Composio upstream** (`kind: composio`, `adapters/composio.ts`): the real tools of chosen toolkits, named after
   their slugs (`composio.gmail_fetch_emails`), each with an `account` input; `GET /api/upstreams/{id}/accounts` lists
   the accounts by label. `personal` mode: a personal key (`x-consumer-api-key`) through Composio's hosted MCP, the tool
