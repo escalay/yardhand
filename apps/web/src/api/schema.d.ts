@@ -327,7 +327,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a credential monitor token
-         * @description Owner only. Replaces the previous monitor. Its bearer token reads credential health and refreshes one enabled OAuth grant. The token is shown once.
+         * @description Owner only. Replaces the previous monitor and its report. Its bearer token reads credential health, submits scheduled observations and refreshes one enabled OAuth grant. The token is shown once.
          */
         post: operations["enrollCredentialMonitor"];
         /**
@@ -335,6 +335,30 @@ export interface paths {
          * @description Owner only. Removes the monitor token without disconnecting an upstream.
          */
         delete: operations["revokeCredentialMonitor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/credential-health/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the last scheduled credential check
+         * @description Owner only. Report data comes from the current monitor. A new enrollment starts without a report.
+         */
+        get: operations["getCredentialReport"];
+        put?: never;
+        /**
+         * Record a scheduled credential check
+         * @description Monitor token only. Include every configured upstream once. An availability alert can also name an upstream from the previous report. New reports replace older observations without changing gateway authentication or status.
+         */
+        post: operations["publishCredentialReport"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2443,6 +2467,33 @@ export interface components {
             upstream: string;
             /** @description Expected space-separated scope. Must match any recorded scope. */
             scope?: string;
+        };
+        /** @description The last accepted check, or null until one arrives. */
+        CredentialReportSnapshot: {
+            report: components["schemas"]["CredentialReport"] | null;
+            _links: components["schemas"]["Links"];
+        };
+        /** @description A single scheduled observation in UTC, including disabled connections. */
+        CredentialReport: {
+            observedAt: string;
+            rows: components["schemas"]["CredentialReportRow"][];
+        };
+        /** @description An upstream observation from the monitor. Unobserved values are null. */
+        CredentialReportRow: {
+            id: string;
+            /** @enum {string|null} */
+            probe: "ok" | "failed" | null;
+            grantExpiresAt: string | null;
+            /** @enum {string|null} */
+            source: "UI8" | "Reader log" | "operator" | null;
+            renewedAt: string | null;
+            alerts: ("catalog" | "sync" | "configuration" | "identity" | "renewal" | "expiry" | "availability" | "date")[];
+        };
+        /** @description The gateway saved the observation. */
+        CredentialReportAccepted: {
+            /** @enum {boolean} */
+            accepted: true;
+            _links: components["schemas"]["Links"];
         };
         /** @description Gateway observations. No credentials or provider responses. */
         CredentialHealth: {
@@ -5981,6 +6032,116 @@ export interface operations {
             };
             /** @description `forbidden`: The key is valid but may not do this. `feature_disabled`: This feature is switched off here. `feature` names it, `blockedBy` the features it needs that are off, and an owner switches it on at `switchOn`. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCredentialReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scheduled credential health. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/hal+json": components["schemas"]["CredentialReportSnapshot"];
+                };
+            };
+            /** @description `unauthorized`: No valid API key. Send `Authorization: Bearer <key>`; keys are issued per client. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: The key is valid but may not do this. `feature_disabled`: This feature is switched off here. `feature` names it, `blockedBy` the features it needs that are off, and an owner switches it on at `switchOn`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    publishCredentialReport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Any unique string (a UUID): a retry with the same key and body gets the first answer instead of doing the work twice; the same key with another body is a 422. Kept 24 hours, and only a success: after a refusal or a server error, a retry runs again. An answer that showed a secret once (a new key) is never kept: its retry is a 409 `shown_once` saying what was made. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CredentialReport"];
+            };
+        };
+        responses: {
+            /** @description Report accepted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/hal+json": components["schemas"]["CredentialReportAccepted"];
+                };
+            };
+            /** @description `bad_request`: A parameter or the body is invalid. `errors` lists each one with its path; fix them and retry. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `unauthorized`: No valid API key. Send `Authorization: Bearer <key>`; keys are issued per client. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: The key is valid but may not do this. `feature_disabled`: This feature is switched off here. `feature` names it, `blockedBy` the features it needs that are off, and an owner switches it on at `switchOn`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `conflict`: The change clashes with the current state (a name already taken, a stale If-Match). `shown_once`: A retry with the Idempotency-Key of a request that was done and answered a secret once (a new key, an enrolment, a session). The secret is never kept, so it is not shown again: `detail` says what was made and what to do if the first answer was lost. Send a new key only to make another. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: Slow down: wait the seconds in `Retry-After`, then retry. `spend_cap`: This operation costs money and its budget is used up. Free operations still work. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -25,6 +25,7 @@ import { Route as PacksIndexRouteImport } from './routes/packs.index'
 import { Route as PacksNameRouteImport } from './routes/packs.$name'
 import { Route as ToolsIndexRouteImport } from './routes/tools.index'
 import { Route as ToolsNameRouteImport } from './routes/tools.$name'
+import { Route as ToolsCredentialsRouteImport } from './routes/tools.credentials'
 import { Route as ToolsReviewsRouteImport } from './routes/tools.reviews'
 
 const IndexRoute = IndexRouteImport.update({
@@ -107,6 +108,11 @@ const ToolsNameRoute = ToolsNameRouteImport.update({
   path: '/tools/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ToolsCredentialsRoute = ToolsCredentialsRouteImport.update({
+  id: '/tools/credentials',
+  path: '/tools/credentials',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ToolsReviewsRoute = ToolsReviewsRouteImport.update({
   id: '/tools/reviews',
   path: '/tools/reviews',
@@ -125,6 +131,7 @@ export interface FileRoutesByFullPath {
   '/connections/new': typeof ConnectionsNewRoute
   '/packs/$name': typeof PacksNameRoute
   '/tools/$name': typeof ToolsNameRoute
+  '/tools/credentials': typeof ToolsCredentialsRoute
   '/tools/reviews': typeof ToolsReviewsRoute
   '/activity/': typeof ActivityIndexRoute
   '/agents/': typeof AgentsIndexRoute
@@ -144,6 +151,7 @@ export interface FileRoutesByTo {
   '/connections/new': typeof ConnectionsNewRoute
   '/packs/$name': typeof PacksNameRoute
   '/tools/$name': typeof ToolsNameRoute
+  '/tools/credentials': typeof ToolsCredentialsRoute
   '/tools/reviews': typeof ToolsReviewsRoute
   '/activity': typeof ActivityIndexRoute
   '/agents': typeof AgentsIndexRoute
@@ -164,6 +172,7 @@ export interface FileRoutesById {
   '/connections/new': typeof ConnectionsNewRoute
   '/packs/$name': typeof PacksNameRoute
   '/tools/$name': typeof ToolsNameRoute
+  '/tools/credentials': typeof ToolsCredentialsRoute
   '/tools/reviews': typeof ToolsReviewsRoute
   '/activity/': typeof ActivityIndexRoute
   '/agents/': typeof AgentsIndexRoute
@@ -185,6 +194,7 @@ export interface FileRouteTypes {
     | '/connections/new'
     | '/packs/$name'
     | '/tools/$name'
+    | '/tools/credentials'
     | '/tools/reviews'
     | '/activity/'
     | '/agents/'
@@ -204,6 +214,7 @@ export interface FileRouteTypes {
     | '/connections/new'
     | '/packs/$name'
     | '/tools/$name'
+    | '/tools/credentials'
     | '/tools/reviews'
     | '/activity'
     | '/agents'
@@ -223,6 +234,7 @@ export interface FileRouteTypes {
     | '/connections/new'
     | '/packs/$name'
     | '/tools/$name'
+    | '/tools/credentials'
     | '/tools/reviews'
     | '/activity/'
     | '/agents/'
@@ -243,6 +255,7 @@ export interface RootRouteChildren {
   ConnectionsNewRoute: typeof ConnectionsNewRoute
   PacksNameRoute: typeof PacksNameRoute
   ToolsNameRoute: typeof ToolsNameRoute
+  ToolsCredentialsRoute: typeof ToolsCredentialsRoute
   ToolsReviewsRoute: typeof ToolsReviewsRoute
   ActivityIndexRoute: typeof ActivityIndexRoute
   AgentsIndexRoute: typeof AgentsIndexRoute
@@ -365,6 +378,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ToolsNameRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tools/credentials': {
+      id: '/tools/credentials'
+      path: '/tools/credentials'
+      fullPath: '/tools/credentials'
+      preLoaderRoute: typeof ToolsCredentialsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tools/reviews': {
       id: '/tools/reviews'
       path: '/tools/reviews'
@@ -387,6 +407,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectionsNewRoute: ConnectionsNewRoute,
   PacksNameRoute: PacksNameRoute,
   ToolsNameRoute: ToolsNameRoute,
+  ToolsCredentialsRoute: ToolsCredentialsRoute,
   ToolsReviewsRoute: ToolsReviewsRoute,
   ActivityIndexRoute: ActivityIndexRoute,
   AgentsIndexRoute: AgentsIndexRoute,

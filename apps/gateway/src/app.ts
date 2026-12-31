@@ -210,9 +210,10 @@ export const createApp = async ({
       skip: ['/join/*', '/api/rotate-upstream/*', ...monitorPaths],
     },
   })
-  // Only these two routes recognize the monitor's credential.
+  // Only these routes recognize the monitor's credential.
   const monitor = monitorAuth(services.vault, keys, access)
   app.on('GET', '/api/credential-health', monitor)
+  app.on(['GET', 'POST'], '/api/credential-health/report', monitor)
   app.on('POST', '/api/credential-health/:id/refresh', monitor)
   // An OAuth caller the gateway refuses is pointed where the kit's own 401 would point it, by the address it asked
   if (oauth) {
@@ -256,6 +257,11 @@ export const createApp = async ({
     'POST',
     '/api/credential-health/:id/refresh',
     rateLimit({ policy: 'credential-refresh', limit: 10, windowSeconds: 60, store: await dbGuardStore(db), address }),
+  )
+  app.on(
+    'POST',
+    '/api/credential-health/report',
+    rateLimit({ policy: 'credential-report', limit: 30, windowSeconds: 60, store: await dbGuardStore(db), address }),
   )
   // Six builds an hour per pack and caller, refused ones too: each may spend $1 and run real read calls
   const builds = await dbGuardStore(db)
