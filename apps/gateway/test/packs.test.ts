@@ -819,7 +819,10 @@ describe('a pack at its own address', () => {
       reads.map(async (path) => [path, (await at(OWNER, `/p/loud${path}`)).status] as const),
     )
     expect(
-      answers.filter(([path, status]) => (served.includes(path) ? ![200, 400].includes(status) : status !== 403)),
+      answers.filter(([path, status]) => {
+        if (path === '/api/credential-health') return status !== 404
+        return served.includes(path) ? ![200, 400].includes(status) : status !== 403
+      }),
     ).toEqual([])
   })
 

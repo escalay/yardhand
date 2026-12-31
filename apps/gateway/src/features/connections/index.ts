@@ -12,6 +12,7 @@ import { HAL_JSON, LinksSchema, linksOf, originOf, ProblemError, problemResponse
 import type { Services } from '../../services.js'
 import { callerOf, isOwner, requireOwner } from '../clients/principals.js'
 import type { Feature } from '../index.js'
+import { registerMonitor } from './monitor.js'
 import { callbackPath, chooseSignInVia, expectedState, forgetState, type SignInVia, signInViaOf } from './provider.js'
 
 const TAG = 'Upstreams'
@@ -112,6 +113,7 @@ export const feature: Feature = {
   tag: { name: 'Connections', description: 'OAuth upstreams, connected once by the owner.' },
   migrations: [],
   register: (app, services: Services) => {
+    registerMonitor(app, services)
     const { upstreams, oauthProviderFor, redirectUrlOf, adapters, sync, vault } = services
     const oauthUpstream = async (id: string) => {
       const row = await upstreams.get(id)

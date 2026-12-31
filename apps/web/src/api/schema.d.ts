@@ -316,6 +316,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/credential-monitor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a credential monitor token
+         * @description Owner only. Replaces the previous monitor. Its bearer token reads credential health and refreshes one enabled OAuth grant. The token is shown once.
+         */
+        post: operations["enrollCredentialMonitor"];
+        /**
+         * Revoke the credential monitor
+         * @description Owner only. Removes the monitor token without disconnecting an upstream.
+         */
+        delete: operations["revokeCredentialMonitor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/credential-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check upstream credential health
+         * @description Lists every upstream by ID, including disabled ones. For the owner or the credential monitor. Does not contact providers.
+         */
+        get: operations["credentialHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/credential-health/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh the enrolled OAuth grant
+         * @description The owner or credential monitor can renew the enrolled grant once per day. Requires an existing refresh token. Never starts an interactive sign-in.
+         */
+        post: operations["refreshUpstreamGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/upstreams/{id}/connect": {
         parameters: {
             query?: never;
@@ -1736,7 +1800,7 @@ export interface components {
          * @description Up, with the version it runs and what it serves.
          * @example {
          *       "status": "ok",
-         *       "version": "0.6.10"
+         *       "version": "0.7.1"
          *     }
          */
         Health: {
@@ -2368,6 +2432,50 @@ export interface components {
         BearerReplacement: {
             expected: string;
             replacement: string;
+        };
+        /** @description One monitor token. */
+        CredentialMonitor: {
+            token: string;
+            _links: components["schemas"]["Links"];
+        };
+        /** @description The connection to authorize. */
+        CredentialMonitorInput: {
+            upstream: string;
+            /** @description Expected space-separated scope. Must match any recorded scope. */
+            scope?: string;
+        };
+        /** @description Gateway observations. No credentials or provider responses. */
+        CredentialHealth: {
+            upstreams: {
+                id: string;
+                enabled: boolean;
+                /** @enum {string} */
+                status: "new" | "live" | "failing";
+                /** @enum {string} */
+                auth: "none" | "header" | "bearer" | "basic" | "oauth";
+                /** Format: date-time */
+                syncedAt: string | null;
+                /** @description A credential is present. Null for disabled connections and those without gateway credentials. */
+                configured: boolean | null;
+                /**
+                 * Format: date-time
+                 * @description Known OAuth access expiry in UTC. Null means unknown.
+                 */
+                expiresAt: string | null;
+                /** @description The connection has a stored refresh token, client registration and issuer. */
+                refreshable: boolean;
+                /** @description The owner enrolled this connection and its grant still matches. */
+                enrolled: boolean;
+            }[];
+            _links: components["schemas"]["Links"];
+        };
+        /** @description The renewed grant and its known access expiry. */
+        RefreshedGrant: {
+            /** @enum {boolean} */
+            refreshed: true;
+            /** Format: date-time */
+            expiresAt: string | null;
+            _links: components["schemas"]["Links"];
         };
         /** @description Where an OAuth upstream stands, and where to approve it. */
         Connect: {
@@ -5725,6 +5833,223 @@ export interface operations {
                 };
                 content: {
                     "application/hal+json": components["schemas"]["RotatedUpstream"];
+                };
+            };
+            /** @description `bad_request`: A parameter or the body is invalid. `errors` lists each one with its path; fix them and retry. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `unauthorized`: No valid API key. Send `Authorization: Bearer <key>`; keys are issued per client. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: The key is valid but may not do this. `feature_disabled`: This feature is switched off here. `feature` names it, `blockedBy` the features it needs that are off, and an owner switches it on at `switchOn`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `conflict`: The change clashes with the current state (a name already taken, a stale If-Match). `shown_once`: A retry with the Idempotency-Key of a request that was done and answered a secret once (a new key, an enrolment, a session). The secret is never kept, so it is not shown again: `detail` says what was made and what to do if the first answer was lost. Send a new key only to make another. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `too_many_requests`: Slow down: wait the seconds in `Retry-After`, then retry. `spend_cap`: This operation costs money and its budget is used up. Free operations still work. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `upstream`: A service this call depends on (a model, storage) failed. Retry after `Retry-After` seconds. `unavailable`: The data is still loading or being replaced. Retry after `Retry-After` seconds. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    enrollCredentialMonitor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Any unique string (a UUID): a retry with the same key and body gets the first answer instead of doing the work twice; the same key with another body is a 422. Kept 24 hours, and only a success: after a refusal or a server error, a retry runs again. An answer that showed a secret once (a new key) is never kept: its retry is a 409 `shown_once` saying what was made. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CredentialMonitorInput"];
+            };
+        };
+        responses: {
+            /** @description Monitor issued. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/hal+json": components["schemas"]["CredentialMonitor"];
+                };
+            };
+            /** @description `bad_request`: A parameter or the body is invalid. `errors` lists each one with its path; fix them and retry. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `unauthorized`: No valid API key. Send `Authorization: Bearer <key>`; keys are issued per client. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: The key is valid but may not do this. `feature_disabled`: This feature is switched off here. `feature` names it, `blockedBy` the features it needs that are off, and an owner switches it on at `switchOn`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `conflict`: The change clashes with the current state (a name already taken, a stale If-Match). `shown_once`: A retry with the Idempotency-Key of a request that was done and answered a secret once (a new key, an enrolment, a session). The secret is never kept, so it is not shown again: `detail` says what was made and what to do if the first answer was lost. Send a new key only to make another. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revokeCredentialMonitor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Monitor revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthorized`: No valid API key. Send `Authorization: Bearer <key>`; keys are issued per client. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: The key is valid but may not do this. `feature_disabled`: This feature is switched off here. `feature` names it, `blockedBy` the features it needs that are off, and an owner switches it on at `switchOn`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    credentialHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Credential health. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/hal+json": components["schemas"]["CredentialHealth"];
+                };
+            };
+            /** @description `unauthorized`: No valid API key. Send `Authorization: Bearer <key>`; keys are issued per client. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `forbidden`: The key is valid but may not do this. `feature_disabled`: This feature is switched off here. `feature` names it, `blockedBy` the features it needs that are off, and an owner switches it on at `switchOn`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refreshUpstreamGrant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Any unique string (a UUID): a retry with the same key and body gets the first answer instead of doing the work twice; the same key with another body is a 422. Kept 24 hours, and only a success: after a refusal or a server error, a retry runs again. An answer that showed a secret once (a new key) is never kept: its retry is a 409 `shown_once` saying what was made. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The enrolled upstream ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Grant refreshed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/hal+json": components["schemas"]["RefreshedGrant"];
                 };
             };
             /** @description `bad_request`: A parameter or the body is invalid. `errors` lists each one with its path; fix them and retry. */

@@ -35,7 +35,7 @@ type Fetch = (request: Request, ...rest: never[]) => Response | Promise<Response
 const routed = (path: string) => tryDecodeURI(path.includes('%25') ? path.replace(/%25/g, '%2525') : path)
 const API = /^\/api(\/|$)/
 /** Health and sign-in belong to the gateway, not to a pack. */
-const AT_ROOT_ONLY = /^\/api\/(health|session|rotate-upstream)(\/|$)/
+const AT_ROOT_ONLY = /^\/api\/(health|session|rotate-upstream|credential-health|system\/credential-monitor)(\/|$)/
 /**
  * Served under a pack's address as they are at the root: MCP itself and the API. Nothing beside `/mcp`: the public
  * server card there is the gateway's.

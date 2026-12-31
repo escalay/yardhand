@@ -153,6 +153,10 @@ sequenceDiagram
   Note over G,AS: on expiry or 401 the gateway refreshes, rotates and retries once
 ```
 
+An owner can also [authorize a scheduled monitor](credential-health.md) to check credential health
+and refresh one OAuth grant ahead of expiry. The gateway checks the issuer and scope, stores the
+rotated tokens in the vault and verifies the upstream tool list. The monitor sees no upstream keys.
+
 ### F. An upstream changes its tools
 
 Your own upstreams go live on sync. Third-party changes wait for your review, so a quietly rewritten tool description can't slip injected instructions past you.

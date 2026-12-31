@@ -36,7 +36,7 @@ export const createRotation = (upstreams: UpstreamsRepo, vault: Vault, adapters:
     if (
       !(await saved.replace(
         { value: saved.value.value, rotation: { hash, url: row.url } },
-        upstreams.sameBearer(id, row.url),
+        upstreams.sameConnection(id, row.url, 'bearer'),
       ))
     )
       throw conflict()
@@ -66,7 +66,7 @@ export const createRotation = (upstreams: UpstreamsRepo, vault: Vault, adapters:
       })
       try {
         const next = { value: replacement, rotation: { ...rotation, previous: hashApiKey(expected) } }
-        if (!(await saved.replace(next, upstreams.sameBearer(id, row.url)))) throw conflict()
+        if (!(await saved.replace(next, upstreams.sameConnection(id, row.url, 'bearer')))) throw conflict()
       } catch (error) {
         await prepared.discard()
         throw error
