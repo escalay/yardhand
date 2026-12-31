@@ -620,16 +620,25 @@ const gatewayMcp = (app: OpenAPIHono, services: Services) => {
     return server
   }
   // Read per request, so a pack connection's greeting is the pack's; everything else is the gateway's
-  Object.defineProperties(factory, {
+  const published = Object.assign(factory, {
+    info: base.info,
+    instructions: base.instructions,
+    tools: base.tools,
+    resources: base.resources,
+    prompts: base.prompts,
+    extensions: base.extensions,
+    toolsets: base.toolsets,
+    select(url?: string) {
+      const selection = base.select(url)
+      return { ...selection, instructions: packGreeting.getStore()?.instructions ?? selection.instructions }
+    },
+  }) satisfies AgentMcpFactory
+  Object.defineProperties(published, {
     info: { enumerable: true, get: () => packGreeting.getStore()?.info ?? base.info },
     instructions: { enumerable: true, get: () => packGreeting.getStore()?.instructions ?? base.instructions },
   })
   return {
-    factory: Object.assign(factory, {
-      tools: base.tools,
-      resources: base.resources,
-      prompts: base.prompts,
-    }) as unknown as AgentMcpFactory,
+    factory: published,
     servedFor,
   }
 }

@@ -1,6 +1,6 @@
 /**
  * One call gives an app the whole standard: an `OpenAPIHono` whose every error is problem+json, every request has an
- * id, the OpenAPI 3.1 document at `/openapi.json` describes auth, tags and the agent guide, Scalar renders it at
+ * id, the OpenAPI 3.2 document at `/openapi.json` describes auth, tags and the agent guide, Scalar renders it at
  * `/docs`, `/problems/{code}` explains each error, and `/api/health` answers without a key. The app then adds its own
  * routes with `createRoute` and `app.openapi`.
  *
@@ -13,15 +13,16 @@
  * })
  * app.openapi(getAppRoute, (c) => c.json(appOf(c.req.valid('param').id), 200))
  */
+import { OpenApiGeneratorV32 } from '@asteasolutions/zod-to-openapi'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { Scalar } from '@scalar/hono-api-reference'
 import type { MiddlewareHandler } from 'hono'
 import { cors } from 'hono/cors'
 import { requestId } from 'hono/request-id'
 import { secureHeaders } from 'hono/secure-headers'
-import { authenticate, OAUTH_OPEN_PATHS, SCOPES, type OAuthServer } from './auth.js'
-import { cacheControl, CACHE } from './cache.js'
-import { idempotency, type AddressTrust, type GuardStore, type IdempotencyOptions } from './guards.js'
+import { authenticate, DEFAULT_SCOPES, DOCS_CLIENT, OAUTH_OPEN_PATHS, SCOPES, type OAuthServer } from './auth.js'
+import { cacheControl, CACHE, recentlyUsed } from './cache.js'
+import { idempotency, readWithin, type AddressTrust, type GuardStore, type IdempotencyOptions } from './guards.js'
 import { API_CATALOG_TYPE, apiCatalog, LINK_HEADER, markdownTokens, MARKDOWN_TYPE, poppyJson, publicOriginOf, recordMounted, robotsTxt, sendPublic, sitemapXml, WELL_KNOWN, wantsMarkdown, type AgentBrand, type DiscoveryConfig } from './discovery.js'
 import { HAL_JSON, originOf } from './hal.js'
 import { errorHandler, notFoundHandler, PROBLEMS, problemResponse, problemResponses, validationHook, type ProblemCode } from './problem.js'
@@ -34,6 +35,11 @@ export type AgentApiConfig = {
   tags: { name: string; description: string }[]
   /** Scalar's sidebar groups (`x-tagGroups`). */
   tagGroups?: { name: string; tags: string[] }[]
+  /**
+   * Examples by operation (`'POST /api/v1/boards'`): the request body a docs client sends as it is, and each status's
+   * answer, typically captured from a real run with `examplesRun`'s `onAnswer`. One written on the route wins.
+   */
+  examples?: OperationExamples
   auth: Parameters<typeof authenticate>[0]
   /** Extra fields for `/api/health`, e.g. the snapshot the API serves. */
   health?: () => Record<string, unknown>
@@ -57,7 +63,9 @@ export type AgentApiConfig = {
    * @example
    * guards: { store: await dbGuardStore(db), skip: ['/join/*'] }
    */
-  guards?: Pick<IdempotencyOptions, 'store' | 'keep' | 'skip'>
+  guards?: Pick<IdempotencyOptions, 'store' | 'keep' | 'skip' | 'maxReplayBytes'>
+  /** Maximum bytes before body hashing, decoding or validation. */
+  bodyLimit?: number
   /**
    * Where a caller's address is read for the guards and every part that counts by it (default 'headers': today's read,
    * as sent). Behind Cloudflare `{ header: 'cf-connecting-ip' }`, behind a proxy that appends
@@ -89,6 +97,29 @@ const IDEMPOTENCY_HEADER = {
   required: false,
   description: 'Any unique string (a UUID): a retry with the same key and body gets the first answer instead of doing the work twice; the same key with another body is a 422. Kept 24 hours, and only a success: after a refusal or a server error, a retry runs again. An answer that showed a secret once (a new key) is never kept: its retry is a 409 `shown_once` saying what was made.',
   schema: { type: 'string', maxLength: 255 },
+}
+
+/** Examples by operation, `'METHOD /path'`: a request body and answers by status. */
+export type OperationExamples = Record<string, { request?: unknown; answers?: Record<string, unknown> }>
+
+const isJsonType = (type: string) => /json/.test(type) && !/event-stream/.test(type)
+
+/**
+ * Puts each operation's examples on its JSON request body and answers, where a docs client takes them instead of making
+ * one up from the schema; an example already on the route stays.
+ *
+ * @example
+ * applyExamples(doc, { 'POST /api/v1/boards': { request: { name: 'Trip' }, answers: { 201: { id: 'brd_1', name: 'Trip' } } } })
+ */
+export const applyExamples = (doc: OpenApiDocument, examples: OperationExamples) => {
+  for (const [key, { request, answers }] of Object.entries(examples)) {
+    const [method, path] = key.split(' ') as [string, string]
+    const operation = (doc.paths?.[path] as Record<string, { requestBody?: { content?: Record<string, { example?: unknown }> }; responses?: Record<string, { content?: Record<string, { example?: unknown }> }> }> | undefined)?.[method.toLowerCase()]
+    if (!operation) continue
+    if (request !== undefined) for (const [type, media] of Object.entries(operation.requestBody?.content ?? {})) if (isJsonType(type) && media.example === undefined) media.example = request
+    for (const [status, answer] of Object.entries(answers ?? {})) for (const [type, media] of Object.entries(operation.responses?.[status]?.content ?? {})) if (isJsonType(type) && media.example === undefined) media.example = answer
+  }
+  return doc
 }
 
 /**
@@ -147,6 +178,9 @@ const markdownForAgents = (app: { request: (input: string, init?: RequestInit) =
   return c.body(text, 200, { 'content-type': MARKDOWN_TYPE, 'x-markdown-tokens': String(markdownTokens(text)), vary: 'Accept', 'cache-control': CACHE.docs })
 }
 
+/** Origins whose OpenAPI document is kept: without `publicOrigin` a caller names its own, so the cache stays this small. */
+const MAX_SPEC_ORIGINS = 8
+
 export const createAgentApi = (config: AgentApiConfig) => {
   const app = new OpenAPIHono({ defaultHook: validationHook as never })
   const home = config.home ?? 'docs'
@@ -194,6 +228,20 @@ export const createAgentApi = (config: AgentApiConfig) => {
     if (c.res.status < 300 && c.req.path !== '/api/health' && c.res.headers.get('content-type')?.startsWith('application/json')) c.res.headers.set('content-type', HAL_JSON)
   })
   app.use('*', rejectUnknownQuery(app))
+  const { bodyLimit } = config
+  if (bodyLimit !== undefined) {
+    if (!Number.isSafeInteger(bodyLimit) || bodyLimit < 0) throw new RangeError('Invalid bodyLimit')
+    app.use('*', async (c, next) => {
+      const request = c.req.raw
+      if (!request.body) return next()
+      const tooLarge = () => problemResponse(c, 'payload_too_large', { detail: `Send a request body of at most ${bodyLimit} bytes.` })
+      if (Number(request.headers.get('content-length')) > bodyLimit) return tooLarge()
+      const bytes = await readWithin(request.body, bodyLimit)
+      if (!bytes) return tooLarge()
+      c.req.raw = new Request(request, { body: bytes })
+      return next()
+    })
+  }
   // After auth: a retried POST is recognised per caller
   app.use('*', idempotency(config.guards))
   app.onError(errorHandler)
@@ -202,13 +250,19 @@ export const createAgentApi = (config: AgentApiConfig) => {
   app.openAPIRegistry.registerComponent('securitySchemes', SECURITY_SCHEME, {
     type: 'http',
     scheme: 'bearer',
-    description: 'An API key per client: `Authorization: Bearer <key>`. People reach the same routes through the single sign-on in front of the site.',
+    description: config.auth.users
+      ? 'Send a personal key as a Bearer token for the workspace selected when the key was created. Account settings require an interactive session.'
+      : 'An API key per client: `Authorization: Bearer <key>`. People reach the same routes through the single sign-on in front of the site.',
   })
   if (config.oauth) {
     app.openAPIRegistry.registerComponent('securitySchemes', 'oauth', {
       type: 'oauth2',
-      description: 'An OAuth token the owner approved: authorization code with PKCE (clients register at `/oauth/register`), or agent registration as `/auth.md` describes.',
-      flows: { authorizationCode: { authorizationUrl: '/oauth/authorize', tokenUrl: '/oauth/token', refreshUrl: '/oauth/token', scopes: Object.fromEntries(SCOPES.map((scope) => [scope, scope === 'read' ? 'Read everything' : 'Make changes'])) } },
+      description: config.auth.users
+        ? 'Sign in and approve access to one workspace. Customer grants cannot administer the service. Public clients use the authorization code flow with PKCE.'
+        : 'An OAuth token the owner approved: authorization code with PKCE (clients register at `/oauth/register`), or agent registration as `/auth.md` describes.',
+      // The x- fields are the API reference's: its built-in client, PKCE and every scope, so "Get a token" works with nothing typed and reaches every route in it
+      'x-default-scopes': config.auth.users ? ['read'] : [...SCOPES],
+      flows: { authorizationCode: { 'x-scalar-client-id': DOCS_CLIENT, 'x-usePkce': 'SHA-256', authorizationUrl: '/oauth/authorize', tokenUrl: '/oauth/token', refreshUrl: '/oauth/token', scopes: Object.fromEntries(SCOPES.map((scope) => [scope, { read: 'Read everything', write: 'Make changes', admin: 'Manage the service itself: settings, team, providers' }[scope]])) } },
     })
     config.oauth.mount(app)
   }
@@ -223,7 +277,7 @@ export const createAgentApi = (config: AgentApiConfig) => {
       tags: ['Meta'],
       security: [],
       responses: {
-        200: { description: 'The service is up.', content: { 'application/json': { schema: z.object({ status: z.literal('ok'), version: z.string() }).catchall(z.unknown()).openapi('Health', { description: 'Up, with the version it runs and what it serves.' }) } } },
+        200: { description: 'The service is up.', content: { 'application/json': { schema: z.object({ status: z.literal('ok'), version: z.string() }).catchall(z.unknown()).openapi('Health', { description: 'Up, with the version it runs and what it serves.', example: { status: 'ok', version: config.version } }) } } },
         ...problemResponses(503),
       },
     }),
@@ -239,16 +293,28 @@ export const createAgentApi = (config: AgentApiConfig) => {
 
   // The generator leaves a parameter's description and example inside its schema; tools and agents read them on the
   // parameter, so lift them there
+  // Built once per origin (and the docs client's redirect origin) for the isolate: only a deploy changes it, since no
+  // route can be added once the app has answered
+  const specs = recentlyUsed<string, string>(MAX_SPEC_ORIGINS)
   app.get('/openapi.json', (c) => {
-    const doc = app.getOpenAPI31Document({
-      openapi: '3.1.0',
+    const key = `${originOf(c)} ${config.oauth?.issuerOf?.(c) ?? ''}`
+    const kept = specs.get(key)
+    if (kept !== undefined) return c.body(kept, 200, { 'content-type': 'application/json' })
+    const doc = new OpenApiGeneratorV32(app.openAPIRegistry.definitions).generateDocument({
+      openapi: '3.2.1',
       info: { title: config.title, version: config.version, description: config.description, ...(brand ? { 'x-logo': { url: originOf(c) + brand.logo, backgroundColor: brand.background, altText: brand.title }, ...(brand.termsUrl ? { termsOfService: brand.termsUrl } : {}) } : {}) },
       servers: [{ url: originOf(c), description: 'This server' }],
-      security: [{ [SECURITY_SCHEME]: [] }, ...(config.oauth ? [{ oauth: [...SCOPES] }] : [])],
+      security: [{ [SECURITY_SCHEME]: [] }, ...(config.oauth ? [{ oauth: [...DEFAULT_SCOPES] }] : [])],
       tags: [...config.tags, { name: 'Meta', description: 'Health and errors.' }],
       externalDocs: { url: `${originOf(c)}/llms.txt`, description: 'Agent guide: concepts, every endpoint with examples, trust and limits, and task playbooks.' },
     }) as unknown as OpenApiDocument
-    return c.json({ ...hoistParameterDocs(doc), ...(config.tagGroups ? { 'x-tagGroups': [...config.tagGroups, { name: 'Meta', tags: ['Meta'] }] } : {}) })
+    // The docs client's one redirect, named for the reference so it sends exactly what the server accepts
+    const flow = (doc as { components?: { securitySchemes?: { oauth?: { flows?: { authorizationCode?: Record<string, unknown> } } } } }).components?.securitySchemes?.oauth?.flows?.authorizationCode
+    if (flow) flow['x-scalar-redirect-uri'] = `${config.oauth?.issuerOf?.(c) ?? originOf(c)}/docs`
+    if (config.examples) applyExamples(doc, config.examples)
+    const text = JSON.stringify({ ...hoistParameterDocs(doc), ...(config.tagGroups ? { 'x-tagGroups': [...config.tagGroups, { name: 'Meta', tags: ['Meta'] }] } : {}) })
+    specs.set(key, text)
+    return c.body(text, 200, { 'content-type': 'application/json' })
   })
   const docs = Scalar({ url: '/openapi.json', pageTitle: `${config.title} — API`, hideClientButton: false, defaultOpenAllTags: false })
   if (!brand) app.get('/docs', docs)

@@ -35,6 +35,9 @@ const getNote = mcpTool({
   summarize: (note) => `${note.title} (${note.year}) · ${note._links.self.href}`,
 })
 mountMcp(app, { factory: mcpServerFactory({ info, instructions, tools: [getNote], callApi: inProcess(app) }), allowedHostnames: [host, 'localhost'] })
+
+// Toolsets: `/mcp?tools=core` lists get_note alone, `/mcp?tools=core,flows` adds the flows, `/mcp` lists every tool
+const tools = [getNote, ...inToolset('flows', flowTools)]
 ```
 
 A stdio entry on a laptop runs the same tools over HTTP with its own key: `callApi: overHttp(origin, key)`, served with
@@ -92,8 +95,10 @@ mountMcp(app, { path: '/s/:space/mcp', factory: mcpServerFactory({ info, instruc
 | `tools`, `resources`, `prompts` | arrays | resources and prompts none | what it serves |
 | `skills` | `SkillCatalog` | none | the guide's skill folders (`guideSkills`) |
 | `callApi` | `CallApi` | required | how tools reach the routes: `inProcess(app)`, or `overHttp(origin, key)` for a stdio entry |
-| `waitMs` | number | 60 000 | how long a tool follows a slow route's run (202) before it answers "still working" |
+| `waitMs` | number | 60 000 | how long a tool follows a slow route's run (202) before it answers "still working" (a client that takes tasks gets a task at once instead) |
+| `tasks` | `false` \| `{ store?, ttlMs? }` | on, in memory, a day | the MCP Tasks extension (`io.modelcontextprotocol/tasks`): a slow call answers a task to a client that declares it, polled with `tasks/get`. Several instances or Workers: pass a `store` they share (`dbOAuthStore(db)` fits); `false` turns it off |
 | `toolsTtlMs` | number | an hour | how long clients may cache `tools/list`; shorter when the tools change without a deploy |
+| `maxBytes` | number | unset | Cap each tool response before decoding, including task results. Large tools return an error with `_meta.truncated`. Resource reads count encoded bytes across parts and return only whole parts. |
 | `structured` | `'always'` \| `'withOutput'` | `'always'` | when a tool's JSON rides as `structuredContent`: always, or only for a tool with an `output` schema (the others answer text only, so the app's CLI prints `{ text }` for their `--json`) |
 | `brand` | `AgentBrand` | the app's | the brand, for a factory not mounted on the app (stdio) |
 
@@ -117,11 +122,15 @@ schema, when fixed), `annotations`, `call` (args, and `at` with the mount path's
 | `CallAt` | the second argument of a tool's `call` and a resource's `read`: `{ params }`, the mount path's parameters (`{}` at `/mcp`) |
 | `routeOf`, `ROUTE_META` | a tool's route (`GET /api/v1/recipes/{id}`), published in `tools/list` as `_meta["api-kit/route"]`; set `route` on a tool whose path is built in steps |
 | `cli` on a tool or resource, `cliOf`, `CLI_META` | its command on the app's CLI, noun then verb (`cli: { name: 'note view', examples: [{ run: 'note view n_1', about: 'One note' }] }`), published with its positional arguments (the route's path parameters) as `_meta["api-kit/cli"]` |
-| `PROBLEM_META`, `PENDING_META` | a failed call carries its problem (with `status`) in `_meta["api-kit/problem"]`; one still working names its run and the path to poll (`{ run, location }`) in `_meta["api-kit/pending"]`, and its text says to `GET` that path until the run is done, then call the tool again |
+| `TASKS_EXTENSION` | `io.modelcontextprotocol/tasks`, the Tasks extension's name, as discover lists it and a client declares it |
+| `PROBLEM_META`, `PENDING_META` | a failed call carries its problem (with `status`) in `_meta["api-kit/problem"]`; one still working names its run and the path to poll (`{ run, location }`, plus `result: true` when the run links `_links.result`) in `_meta["api-kit/pending"]`, and its text says to `GET` that path until the run is done, then call the tool again (or, when the run links `_links.result`, to follow that link for the answer and not call the tool again: that would start the work over) |
 | `mountedMcp(app)` | the tools and resources `mountMcp` serves at the path without parameters, for `cliGaps` and `cliSnapshot` |
 | `guideSkills({ files, fill })` | the guide's skill folders as the factory's `skills` and `prompts` (one prompt per playbook); `fill` renders a file first when a skill uses placeholders |
 | `guideSkillProblems({ files, fill })` | what the server would warn of reading the same skills, one line each, `[]` when every skill loads: a frontmatter it can't read (a `: ` in an unquoted description) means the skill is skipped, so the app's test checks it |
-| `mcpServerFactory` | the server: info, instructions, tools, resources, prompts, skills (options above) |
+| `mcpServerFactory` | the server: info, instructions, tools, resources, prompts, skills (options above). A request to `/mcp?tools=core,flows` gets only those toolsets (`select(url)` says what a URL lists) |
+| `toolset` on a tool, `inToolset(name, tools)`, `toolsetsOf`, `CORE_TOOLSET`, `ALL_TOOLSETS`, `TOOLSETS_META` | toolsets: the sets a tool is in (`core` when it names none), a feature's tools put in one |
+| `toolsetSizes(tools)`, `toolBytes(tool)` | what a model reads (name, description, input schema) per tool and per set, `core` first, heaviest tool first; `kit mcp size` prints it |
+| `toolsetGaps(tools, files, { budget })`, `CORE_BUDGET` | `[]` when the toolsets serve agents: `core` within `CORE_BUDGET` (30 KB; a tool count only when `budget.tools` asks), every `?tools=` and `toolsets:` naming a real set, each skill file's backticked tools inside its `toolsets:`, and, once there is a set besides `core`, every playbook declaring one |
 | `mountMcp` | `/mcp` (Streamable HTTP, MCP 2026-07-28 with a fallback for older clients) and the Server Card |
 | `serverInfoOf(info, brand, origin, { inline })` | that identity: the inline PNG icon first (2025's `initialize`, `server/discover`, the card), left out of the serverInfo 2026-07-28 stamps on every other answer; a stdio factory takes `brand` itself |
 | `inProcess(app)` / `overHttp(origin, key)` | how tools reach the routes: in the same process, or over HTTP for a stdio entry |
@@ -129,7 +138,7 @@ schema, when fixed), `annotations`, `call` (args, and `at` with the mount path's
 
 | File | What |
 |---|---|
-| `index.ts` | the server, tools, resources, mounting, the waits; `problemOf` and `problemText` (a failed answer as a problem, and as one line an agent can act on), `toolsHashOf` (a short hash of the tool and template lists, on every tool as `_meta["api-kit/tools-hash"]`, `TOOLS_HASH_META`, so a client that caches the list learns it changed), `FORWARDED` (the request headers `mountMcp` passes on to the routes a tool calls) |
+| `index.ts` | the server, tools, resources, mounting, the waits; `problemOf` and `problemText` (a failed answer as a problem, and as one line an agent can act on), `withToolNames` (that line, and any tool error, with the tool named beside each route it mentions, as in GET /api/models (get_models)), `toolsHashOf` (a short hash of the tool and template lists, on every tool as `_meta["api-kit/tools-hash"]`, `TOOLS_HASH_META`, so a client that caches the list learns it changed), `FORWARDED` (the request headers `mountMcp` passes on to the routes a tool calls) |
 | `skills.ts` | `guideSkills`, `guideSkillProblems`, and `attachSkills` (the factory calls it): the extension plus what a plain client needs |
 
 ## Flows
@@ -158,7 +167,29 @@ sequenceDiagram
   else still working at waitMs
     Tool-->>Agent: "Still working: run …", _meta["api-kit/pending"] { run, location }
     Agent->>Run: GET location until status is done
-    Agent->>Tool: the same tool, the same arguments
+    Agent->>Tool: the same tool, the same arguments, unless the run links _links.result
+  end
+```
+
+With the Tasks extension (a client that declares `io.modelcontextprotocol/tasks` in its request's client capabilities):
+
+```mermaid
+sequenceDiagram
+  participant Agent
+  participant Tool as MCP tool
+  participant Store as task store
+  participant Run as GET location
+  Agent->>Tool: tools/call (declares the extension)
+  Tool->>Run: the route call, one look at its run
+  Tool->>Store: taskId → { location, tool, args, caller }
+  Tool-->>Agent: resultType task, status working, pollIntervalMs (the run's Retry-After)
+  loop every pollIntervalMs
+    Agent->>Tool: tasks/get { taskId }
+    Tool->>Run: one look (never the tool call again)
+    Tool-->>Agent: working, or completed with the tool's own result (isError for a run that failed)
+  end
+  opt
+    Agent->>Tool: tasks/cancel → POST the run's _links.cancel, then the task reads cancelled once the run ends
   end
 ```
 
@@ -191,14 +222,23 @@ sequenceDiagram
   `skill://postbox/references`) answers a Markdown list of its files as `skill://` URIs; a miss names the start URI;
   the server's `instructions` get one line naming each `SKILL.md`. `skills/list`, `skills/get` and
   `resources/directory/read` work as the extension defines them.
+- Past about 25 tools or 30 KB, split tools into toolsets by job (decision 0004): `core` is what most agents need and
+  stays at about 30 KB and 20 to 25 tools; other sets are short lowercase nouns (`flows`, `admin`); a tool two jobs
+  need is in both. A plain `/mcp` (and `?tools=all`) lists every tool; unknown set names are ignored and named in the
+  instructions; a call to a tool outside the selection answers `isError` naming its set and the URL that lists it.
+  Each playbook says which sets it needs in its frontmatter (`toolsets: [core, flows]`): the guide serves it with the
+  connect URL, and over MCP with the query. Hold it all in a test: `expect(toolsetGaps(TOOLS, GUIDE_FILES)).toEqual([])`.
+  The kit's tool parts take `toolset` (`keyTools({ toolset: 'admin' })`, `who_am_i` staying in `core`).
 - Standard: `docs/STANDARD.md` §11, §19
 
 ## Failure modes
 
+Tool errors include field messages and the route's `Retry-After` when present. The original problem stays in `_meta`.
+
 | The caller sees | Why |
 |---|---|
 | a tool result with `isError` and `_meta["api-kit/problem"]` | the route answered an error: its problem (with `status`) and its text say what to do |
-| "Still working: run …" and `_meta["api-kit/pending"]` | the route's run was still working after `waitMs` |
+| "Still working: run …" and `_meta["api-kit/pending"]` | the route's run was still working after `waitMs`; the text names the tool that reads the run's address (`get_run`) when there is one, else the `GET`; it says to call the tool again only when the run links no `_links.result` |
 | 403 from `/mcp` | a browser's `Origin` names a host not in `allowedHostnames` |
 | 401 from `/mcp` | no credentials: `/mcp` is guarded like every route; with OAuth on, the 401 points at the resource metadata |
 | 405 on `GET` or `DELETE /mcp` | the server is stateless: POST only, as the spec asks |
@@ -207,6 +247,8 @@ sequenceDiagram
 
 - A tool call holds its request open up to `waitMs` (60 s) while a run works; polls are 3 seconds apart.
 - `tools/list` is cached by clients for `toolsTtlMs` (an hour): a tool changed without a deploy needs a shorter one.
+- Each tool's input and output JSON Schemas are made once per isolate, on first use, though a server is built per
+  request; validation stays the zod schema's own.
 - A skill lists its `references/*.md` in `resources/list` only while it has at most 20.
 - Node and Workers.
 

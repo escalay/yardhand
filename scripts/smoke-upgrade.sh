@@ -7,7 +7,7 @@
 # nobody signed them. Before that, every older release that can still update in one step (deploy/release.json's
 # upgradeFrom and up) is updated to the image under test too, with data in it. CI runs it on every change; locally,
 # set GATEWAY_IMAGE (and UPGRADE_FROM to start from one release only).
-# UPGRADE_HTTPS=1 runs it all with Caddy in front (`--profile https`, ports 80 and 443 on this machine), as a server
+# UPGRADE_HTTPS=1 runs it all with Caddy in front (`--profile https`, an ephemeral loopback port), as a server
 # started from deploy/cloud-init.yaml with a host name runs, and asks everything through the proxy.
 set -euo pipefail
 : "${GATEWAY_IMAGE:?set GATEWAY_IMAGE to the image to test}"
@@ -38,8 +38,6 @@ profile=()
 if [ -n "${UPGRADE_HTTPS:-}" ]; then
   base="https://localhost"
   profile=(--profile https)
-  # Caddy signs localhost with its own authority, which nothing here trusts
-  curl() { command curl -k "$@"; }
 fi
 updater_image=$(sed -n 's/^ *image: \(ghcr.io\/escalay\/updater:.*\)$/\1/p' "$root/deploy/compose/docker-compose.yml")
 cleanup() {
@@ -116,6 +114,20 @@ services:
     volumes:
       - ./releases:/www/releases:ro
 YAML
+if [ -n "${UPGRADE_HTTPS:-}" ]; then
+  # Only the smoke project changes ports. Keep the public origin and the TLS name intact.
+  cat >> "$work/docker-compose.override.yml" <<'YAML'
+  caddy:
+    ports: !override
+      - "127.0.0.1::443"
+YAML
+  curl() {
+    local target
+    target=$(docker compose --profile https port caddy 443) || return 1
+    [[ "$target" =~ ^127\.0\.0\.1:[0-9]+$ ]] || return 1
+    command curl -k --connect-to "localhost:443:$target" "$@"
+  }
+fi
 cd "$work"
 docker compose "${profile[@]}" up -d >/dev/null 2>"$work/up.log" || fail "the project didn't start: $(cat "$work/up.log")"
 healthy() { for _ in $(seq 1 60); do curl -fsS -o /dev/null "$base/api/health" && return 0; sleep 1; done; return 1; }
