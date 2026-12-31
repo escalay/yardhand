@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/escalay/yardhand/compare/v0.7.0...v0.7.1) (2026-12-31)
+
+
+### Fixes
+
+* **deps:** update gateway and browser dependencies ([#83](https://github.com/escalay/yardhand/issues/83)) ([03c7b92](https://github.com/escalay/yardhand/commit/03c7b92056959ebfece40a8dc2b376daf39a2393))
+
 ## [0.7.0](https://github.com/escalay/yardhand/compare/v0.6.10...v0.7.0) (2026-12-31)
 
 
