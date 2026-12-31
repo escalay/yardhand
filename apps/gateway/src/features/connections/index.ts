@@ -97,8 +97,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** What came back from an approval, from the callback's query or a pasted address. */
 type Returned = { code?: string; state?: string; iss?: string; error?: string; error_description?: string }
 type Finished =
-  | { ok: true; upstream: string; tools: number }
-  | { ok: false; status: 400 | 502; title: string; detail: string }
+  { ok: true; upstream: string; tools: number } | { ok: false; status: 400 | 502; title: string; detail: string }
 
 const returnedOf = (pasted: string): Returned | null => {
   try {

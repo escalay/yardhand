@@ -6,9 +6,7 @@
 import { createContext, createElement, useContext, useState } from 'react'
 
 export type Scope =
-  | { kind: 'all' }
-  | { kind: 'pack'; name: string; title: string }
-  | { kind: 'agent'; id: string; name: string }
+  { kind: 'all' } | { kind: 'pack'; name: string; title: string } | { kind: 'agent'; id: string; name: string }
 
 const KEY = 'gw.scope'
 const ALL: Scope = { kind: 'all' }
