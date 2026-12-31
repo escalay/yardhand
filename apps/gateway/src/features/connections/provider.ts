@@ -14,9 +14,12 @@ import type { Vault } from '../vault/repo.js'
  */
 export type SignInVia = 'gateway' | 'loopback'
 
-type Stored = {
+export type Stored = {
   client?: Awaited<ReturnType<NonNullable<OAuthClientProvider['clientInformation']>>>
   tokens?: Awaited<ReturnType<OAuthClientProvider['tokens']>>
+  receivedAt?: number
+  refreshedAt?: number
+  grant?: string
   verifier?: string
   state?: string
   via?: SignInVia
@@ -68,7 +71,15 @@ export const vaultOAuthProvider = ({
     clientInformation: async () => (await load()).client,
     saveClientInformation: (client) => save({ client }),
     tokens: async () => (await load()).tokens,
-    saveTokens: (tokens) => save({ tokens }),
+    saveTokens: async (tokens) => {
+      const current = await vault.snapshot<Stored>(id)
+      if (!current) throw new Error('The OAuth connection was removed. Connect it again.')
+      // Stamping the issuer on an existing token must not restart its lifetime.
+      const receivedAt =
+        current.value.tokens?.access_token === tokens.access_token ? current.value.receivedAt : Date.now()
+      if (!(await current.replace({ ...current.value, tokens, receivedAt })))
+        throw new Error('The OAuth connection changed during authorization. Check its current state.')
+    },
     redirectToAuthorization: (url) => onRedirect(url),
     saveCodeVerifier: (verifier) => save({ verifier }),
     codeVerifier: async () => {
@@ -90,7 +101,7 @@ export const expectedState = async (vault: Vault, upstreamId: string) =>
 export const forgetState = async (vault: Vault, upstreamId: string) => {
   const id = connectionSecretOf(upstreamId)
   const { state: _used, ...rest } = (await vault.get<Stored>(id)) ?? {}
-  await vault.put(id, rest)
+  await vault.put(id, { ...rest, grant: randomBytes(16).toString('base64url'), refreshedAt: undefined })
 }
 
 /** How this upstream's last connect signed in; `gateway` until a connect chose otherwise. */

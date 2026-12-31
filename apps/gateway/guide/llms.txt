@@ -18,6 +18,9 @@
 - Typed clients: `GET /api/tools/openapi.json` describes every tool your key may use as an OpenAPI 3.1 operation.
 - The owner manages the gateway in the browser at `/app` (connections, keys, reviews, the call log). Everything there
   is an `/api` route too, but those routes answer only the owner's key: a client key gets 403.
+- The owner or a dedicated monitor can read `GET /api/credential-health`. A null expiry is unknown.
+  Only the owner can enroll one upstream at `POST /api/system/credential-monitor`. A monitor may use
+  `POST /api/credential-health/{id}/refresh` for that OAuth grant alone. Never request its token in chat.
 
 ## Manuals, playbooks and links
 

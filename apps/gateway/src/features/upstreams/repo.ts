@@ -14,7 +14,7 @@ export const upstreamsRepo = (db: Db) => {
   return {
     list: () => db.select().from(upstreams).orderBy(asc(upstreams.id)),
     get: async (id: string) => (await db.select().from(upstreams).where(eq(upstreams.id, id)))[0],
-    sameBearer: (id: string, url: string) =>
+    sameConnection: (id: string, url: string, auth: 'bearer' | 'oauth') =>
       exists(
         db
           .select({ id: upstreams.id })
@@ -25,7 +25,7 @@ export const upstreamsRepo = (db: Db) => {
               eq(upstreams.url, url),
               eq(upstreams.kind, 'mcp'),
               eq(upstreams.enabled, true),
-              eq(upstreams.auth, 'bearer'),
+              eq(upstreams.auth, auth),
             ),
           ),
       ),

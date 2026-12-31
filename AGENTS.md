@@ -65,6 +65,10 @@ Copy is plain and specific; every error says where, why and what to do (the prob
   `POST /api/rotate-upstream/{id}` accepts it. The sealed credential holds the token hash and enrolled URL.
   `features/upstreams/rotation.ts` checks the replacement before changing the vault and draining the previous
   pooled client. Keep these credentials out of gateway client keys and tool arguments. See [rotation](docs/rotation.md).
+- **Credential monitor**: a single scheduler token for a redacted inventory and one enrolled OAuth grant.
+  `features/connections/monitor.ts` authenticates only the two health routes. `refresh.ts` binds renewal to
+  the owner-approved issuer, client, scope and upstream. Keep provider credentials in the vault and monitor
+  routes outside packs, MCP and saved retries. See [credential health](docs/credential-health.md).
 - **Composio upstream** (`kind: composio`, `adapters/composio.ts`): the real tools of chosen toolkits, named after
   their slugs (`composio.gmail_fetch_emails`), each with an `account` input; `GET /api/upstreams/{id}/accounts` lists
   the accounts by label. `personal` mode: a personal key (`x-consumer-api-key`) through Composio's hosted MCP, the tool

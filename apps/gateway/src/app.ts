@@ -20,6 +20,7 @@ import { mapLegacySignIns } from './features/clients/legacy.js'
 import { packChoice, withPackAddresses } from './features/clients/pack-choice.js'
 import { callerOf, isOwner } from './features/clients/principals.js'
 import { accepts, issuesFor, resourceOf } from './features/clients/resources.js'
+import { monitorAuth, monitorPaths } from './features/connections/monitor.js'
 import { FEATURES } from './features/index.js'
 import { mountPackDocs } from './features/packs/docs.js'
 import { PACK_ICON_PATHS } from './features/packs/icon.handlers.js'
@@ -194,6 +195,7 @@ export const createApp = async ({
         '/api/session/claim',
         // This route verifies its own per-upstream bearer token, outside the gateway's client key set.
         '/api/rotate-upstream/*',
+        ...monitorPaths,
         '/app/illustrations/*',
         // A pack's icon files, for any name alike (`/p/*/icon-96.png`: the star is one segment)
         ...PACK_ICON_PATHS,
@@ -205,9 +207,13 @@ export const createApp = async ({
     // redirect holding a sign-in code (invites, from 0.7.0): never kept
     guards: {
       store: await sealedGuardStore(db, parseMasterKey(env.GATEWAY_MASTER_KEY)),
-      skip: ['/join/*', '/api/rotate-upstream/*'],
+      skip: ['/join/*', '/api/rotate-upstream/*', ...monitorPaths],
     },
   })
+  // Only these two routes recognize the monitor's credential.
+  const monitor = monitorAuth(services.vault, keys, access)
+  app.on('GET', '/api/credential-health', monitor)
+  app.on('POST', '/api/credential-health/:id/refresh', monitor)
   // An OAuth caller the gateway refuses is pointed where the kit's own 401 would point it, by the address it asked
   if (oauth) {
     app.use('*', async (c, next) => {
@@ -245,6 +251,11 @@ export const createApp = async ({
     'POST',
     '/api/rotate-upstream/:id',
     rateLimit({ policy: 'upstream-rotation', limit: 30, windowSeconds: 60, store: await dbGuardStore(db), address }),
+  )
+  app.on(
+    'POST',
+    '/api/credential-health/:id/refresh',
+    rateLimit({ policy: 'credential-refresh', limit: 10, windowSeconds: 60, store: await dbGuardStore(db), address }),
   )
   // Six builds an hour per pack and caller, refused ones too: each may spend $1 and run real read calls
   const builds = await dbGuardStore(db)
