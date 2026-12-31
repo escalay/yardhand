@@ -1,5 +1,5 @@
 /** The vault: JSON values sealed at rest; the only place secrets are read or written. */
-import { and, eq, ne } from 'drizzle-orm'
+import { and, eq, ne, type SQL } from 'drizzle-orm'
 import { type Db, kitGuards } from '../../kit/index.js'
 import { seal, unseal } from './crypto.js'
 import { secrets } from './schema.js'
@@ -15,6 +15,22 @@ export const vaultRepo = (db: Db, key: Buffer) => ({
   get: async <T>(id: string) => {
     const row = (await db.select().from(secrets).where(eq(secrets.id, id)))[0]
     return row ? (JSON.parse(unseal(key, row.sealed)) as T) : undefined
+  },
+  /** Replace the value only while the same sealed row and its owner's condition still hold. */
+  snapshot: async <T>(id: string) => {
+    const [row] = await db.select().from(secrets).where(eq(secrets.id, id))
+    if (!row) return
+    return {
+      value: JSON.parse(unseal(key, row.sealed)) as T,
+      replace: async (value: T, condition?: SQL) => {
+        const changed = await db
+          .update(secrets)
+          .set({ sealed: seal(key, JSON.stringify(value)), updatedAt: new Date().toISOString() })
+          .where(and(eq(secrets.id, id), eq(secrets.sealed, row.sealed), condition))
+          .returning({ id: secrets.id })
+        return changed.length === 1
+      },
+    }
   },
   remove: (id: string) => db.delete(secrets).where(eq(secrets.id, id)),
   /** Does this gateway's master key open a sealed value (one from another database, say)? */

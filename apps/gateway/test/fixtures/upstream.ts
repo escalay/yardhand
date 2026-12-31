@@ -31,7 +31,7 @@ export const startUpstream = async ({
   greeting = false,
   counting = false,
 }: {
-  token: string
+  token: string | ((bearer: string, request: Request) => Promise<boolean>)
   asking?: boolean
   greeting?: boolean
   counting?: boolean
@@ -241,8 +241,9 @@ export const startUpstream = async ({
   const server = serve({
     hostname: '127.0.0.1',
     port: 0,
-    fetch: (request) => {
-      if (request.headers.get('authorization') !== `Bearer ${token}`)
+    fetch: async (request) => {
+      const auth = request.headers.get('authorization') ?? ''
+      if (typeof token === 'string' ? auth !== `Bearer ${token}` : !(await token(auth, request)))
         return new Response('unauthorized', { status: 401 })
       // A file on the upstream's own host, behind the same token: what a tool's links point at
       if (new URL(request.url).pathname === '/files/a.txt')

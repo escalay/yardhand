@@ -192,6 +192,8 @@ export const createApp = async ({
       open: [
         '/api/session',
         '/api/session/claim',
+        // This route verifies its own per-upstream bearer token, outside the gateway's client key set.
+        '/api/rotate-upstream/*',
         '/app/illustrations/*',
         // A pack's icon files, for any name alike (`/p/*/icon-96.png`: the star is one segment)
         ...PACK_ICON_PATHS,
@@ -201,7 +203,10 @@ export const createApp = async ({
     oauth,
     // An answer kept for an `Idempotency-Key` can hold a key shown once: it is kept sealed. `/join/*` answers a
     // redirect holding a sign-in code (invites, from 0.7.0): never kept
-    guards: { store: await sealedGuardStore(db, parseMasterKey(env.GATEWAY_MASTER_KEY)), skip: ['/join/*'] },
+    guards: {
+      store: await sealedGuardStore(db, parseMasterKey(env.GATEWAY_MASTER_KEY)),
+      skip: ['/join/*', '/api/rotate-upstream/*'],
+    },
   })
   // An OAuth caller the gateway refuses is pointed where the kit's own 401 would point it, by the address it asked
   if (oauth) {
@@ -236,6 +241,11 @@ export const createApp = async ({
     address,
   })
   app.on('POST', ['/api/calls', '/api/tools/:name/calls', '/u/:upstream/mcp'], runs)
+  app.on(
+    'POST',
+    '/api/rotate-upstream/:id',
+    rateLimit({ policy: 'upstream-rotation', limit: 30, windowSeconds: 60, store: await dbGuardStore(db), address }),
+  )
   // Six builds an hour per pack and caller, refused ones too: each may spend $1 and run real read calls
   const builds = await dbGuardStore(db)
   app.on('POST', '/api/packs/:name/builds', async (c, next) => {

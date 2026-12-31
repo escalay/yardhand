@@ -279,7 +279,66 @@ const json = <Schema extends z.ZodTypeAny>(schema: Schema) => ({
   content: { 'application/json': { schema } },
 })
 
+const credential = z
+  .string()
+  .regex(/^[!-~]{1,8000}$/)
+  .openapi({ writeOnly: true })
 export const routes = {
+  enroll: createRoute({
+    method: 'post',
+    path: `${PATH}/{id}/rotation`,
+    operationId: 'enrollUpstreamRotation',
+    tags: [TAG],
+    summary: 'Delegate bearer key rotation',
+    description:
+      'Issue a rotation token for one enabled HTTPS MCP upstream. Replaces its previous rotation token. Owner only.',
+    request: { params: z.object({ id }) },
+    responses: {
+      200: ok(
+        'Save this token now.',
+        z
+          .object({ token: z.string(), _links: LinksSchema })
+          .openapi('RotationToken', { description: 'A single upstream rotation token shown once.' }),
+      ),
+      ...problemResponses(401, 403, 404, 409),
+    },
+  }),
+  revoke: createRoute({
+    method: 'delete',
+    path: `${PATH}/{id}/rotation`,
+    operationId: 'revokeUpstreamRotation',
+    tags: [TAG],
+    summary: 'Revoke a rotation token',
+    description: 'Stop future credential swaps. The current bearer key stays active. Owner only.',
+    request: { params: z.object({ id }) },
+    responses: { 204: { description: 'Revoked.' }, ...problemResponses(401, 403, 409) },
+  }),
+  swap: createRoute({
+    method: 'post',
+    path: '/api/rotate-upstream/{id}',
+    operationId: 'rotateUpstreamBearer',
+    tags: [TAG],
+    summary: 'Rotate an MCP bearer key',
+    description:
+      'Use the rotation token as bearer. Verify the replacement before switching. Retry with the same pair after a lost response.',
+    request: {
+      params: z.object({ id }),
+      body: json(
+        z
+          .strictObject({ expected: credential, replacement: credential })
+          .openapi('BearerReplacement', { description: 'The current and next upstream credentials.' }),
+      ),
+    },
+    responses: {
+      200: ok(
+        'The replacement is active.',
+        z
+          .object({ id: z.string(), _links: LinksSchema })
+          .openapi('RotatedUpstream', { description: 'The upstream using the replacement.' }),
+      ),
+      ...problemResponses(400, 401, 403, 409, 429, 503),
+    },
+  }),
   list: createRoute({
     method: 'get',
     path: PATH,

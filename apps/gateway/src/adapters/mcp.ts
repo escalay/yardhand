@@ -44,8 +44,15 @@ export const mcpAdapter = (
   info: { name: string; version: string },
   /** The OAuth client for upstreams connected with `auth: oauth` (tokens in the vault, refreshed by the SDK). */
   oauthProviderFor: (upstreamId: string) => OAuthClientProvider,
-): Adapter => {
-  const pool = new Map<string, Promise<Client>>()
+): Adapter & {
+  prepare: (
+    endpoint: Endpoint,
+    credential: Credential,
+  ) => Promise<{ install: () => Promise<void>; discard: () => Promise<void> }>
+} => {
+  type Entry = { client: Promise<Client>; users: number; drained?: () => void }
+  const entry = (client: Promise<Client>): Entry => ({ client, users: 0 })
+  const pool = new Map<string, Entry>()
 
   /**
    * Speaks 2026-07-28 when the upstream does (its questions mid-call come back to the pipeline instead of being
@@ -95,11 +102,20 @@ export const mcpAdapter = (
     }
   }
 
-  const drop = async (id: string) => {
-    const pending = pool.get(id)
-    pool.delete(id)
-    const client = await pending?.catch(() => null)
+  const retire = async (connection: Entry | undefined) => {
+    if (!connection) return
+    if (connection.users)
+      await new Promise<void>((resolve) => {
+        connection.drained = resolve
+      })
+    const client = await connection.client.catch(() => null)
     await client?.close().catch(() => {})
+  }
+
+  const drop = (id: string) => {
+    const connection = pool.get(id)
+    pool.delete(id)
+    return retire(connection)
   }
 
   /** Runs `use` on the pooled client; on failure drops it and, when allowed, tries once more on a new connection. */
@@ -111,30 +127,44 @@ export const mcpAdapter = (
   ) => {
     const pooled = pool.get(endpoint.id)
     const fresh = !pooled
-    const pending = pooled ?? connect(endpoint, credential)
-    if (fresh) pool.set(endpoint.id, pending)
+    const connection = pooled ?? entry(connect(endpoint, credential))
+    if (fresh) pool.set(endpoint.id, connection)
+    connection.users++
     try {
-      return await use(await pending)
+      return await use(await connection.client)
     } catch (error) {
-      await drop(endpoint.id)
+      if (pool.get(endpoint.id) === connection) void drop(endpoint.id)
       if (fresh || !retry)
         throw error instanceof ProblemError
           ? error
           : new ProblemError('upstream', { detail: `${endpoint.id}: ${message(error)}` })
-      const next = connect(endpoint, credential)
-      pool.set(endpoint.id, next)
-      try {
-        return await use(await next)
-      } catch (again) {
-        await drop(endpoint.id)
-        throw again instanceof ProblemError
-          ? again
-          : new ProblemError('upstream', { detail: `${endpoint.id}: ${message(again)}` })
-      }
+      return withClient(endpoint, credential, false, use)
+    } finally {
+      connection.users--
+      if (!connection.users) connection.drained?.()
     }
   }
 
   return {
+    prepare: async (endpoint, credential) => {
+      const client = await connect(endpoint, credential)
+      const discard = () => client.close().catch(() => {})
+      try {
+        const page = await client.listTools(undefined, FRESH)
+        if (!page.tools.length) throw new Error('Empty tool list')
+      } catch (error) {
+        await discard()
+        throw error
+      }
+      return {
+        discard,
+        install: () => {
+          const previous = pool.get(endpoint.id)
+          pool.set(endpoint.id, entry(Promise.resolve(client)))
+          return retire(previous)
+        },
+      }
+    },
     list: (endpoint, credential) =>
       withClient(endpoint, credential, true, async (client): Promise<Listing> => {
         const found: RemoteTool[] = []
