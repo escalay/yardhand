@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/escalay/yardhand/compare/v0.7.1...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* monitor upstream credentials and renew one OAuth grant ([d66eb95](https://github.com/escalay/yardhand/commit/d66eb9582a0427ff4aaa2843557bba026342dfa5))
+* show credential health in the owner tools view ([bd55ee7](https://github.com/escalay/yardhand/commit/bd55ee781e80200c328c9104f4bc275d9ae3153a))
+
 ## [0.7.1](https://github.com/escalay/yardhand/compare/v0.7.0...v0.7.1) (2026-12-31)
 
 
