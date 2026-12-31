@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/escalay/yardhand/compare/v0.6.10...v0.7.0) (2026-12-31)
+
+
+### Features
+
+* rotate one MCP bearer key without interrupting calls ([4184d8a](https://github.com/escalay/yardhand/commit/4184d8a4cde73288b9105d514d5d6e20e1c32fcc))
+
+
+### Fixes
+
+* **deps:** update parse5 to 8.1.1 ([91da412](https://github.com/escalay/yardhand/commit/91da41230df349ebc9c0ce37d24c94b972c05caf))
+* **deps:** update parse5 to 8.1.1 ([#82](https://github.com/escalay/yardhand/issues/82)) ([91da412](https://github.com/escalay/yardhand/commit/91da41230df349ebc9c0ce37d24c94b972c05caf))
+
 ## [0.6.10](https://github.com/escalay/yardhand/compare/v0.6.9...v0.6.10) (2026-12-08)
 
 
