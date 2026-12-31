@@ -21,6 +21,9 @@
 - The owner or a dedicated monitor can read `GET /api/credential-health`. A null expiry is unknown.
   Only the owner can enroll one upstream at `POST /api/system/credential-monitor`. A monitor may use
   `POST /api/credential-health/{id}/refresh` for that OAuth grant alone. Never request its token in chat.
+- The monitor publishes scheduled observations to `POST /api/credential-health/report`. Only the owner can
+  read `GET /api/credential-health/report` or open Tools → Credentials at `/app/tools/credentials`.
+  Check the observation time. The report supplements the gateway's live health and may be absent.
 
 ## Manuals, playbooks and links
 

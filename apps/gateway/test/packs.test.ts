@@ -820,7 +820,7 @@ describe('a pack at its own address', () => {
     )
     expect(
       answers.filter(([path, status]) => {
-        if (path === '/api/credential-health') return status !== 404
+        if (path === '/api/credential-health' || path === '/api/credential-health/report') return status !== 404
         return served.includes(path) ? ![200, 400].includes(status) : status !== 403
       }),
     ).toEqual([])

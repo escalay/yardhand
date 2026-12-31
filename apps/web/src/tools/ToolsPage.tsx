@@ -96,7 +96,7 @@ export const ToolsPage = ({ search }: { search: ToolsSearch }) => {
         Search by what you want done, the way agents do. Pinned tools sit directly in the tool list of every agent
         outside a pack; the rest are one search away.
       </PageHeader>
-      <ToolsTabs active={search.pinned ? 'pins' : 'tools'} />
+      <ToolsTabs active={search.pinned ? 'pins' : 'tools'} search={search} />
       {seenAs ? (
         <p className="flex flex-wrap items-center gap-2 border border-primary/40 bg-mist px-4 py-3 text-sm">
           Seeing what <b className="font-medium">{seenAs.name}</b> sees: {reachOf(seenAs).toLowerCase()}

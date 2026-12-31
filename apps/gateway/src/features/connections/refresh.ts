@@ -9,6 +9,7 @@ import type { Services } from '../../services.js'
 import type { UpstreamRow } from '../upstreams/schema.js'
 import { endpointOf } from '../upstreams/sync.js'
 import { connectionSecretOf, type Stored } from './provider.js'
+import type { CredentialReport } from './report.js'
 
 export const MONITOR = 'credential-monitor'
 export type Monitor = {
@@ -20,6 +21,7 @@ export type Monitor = {
   clientId?: string
   issuer?: string
   scope: string
+  report?: CredentialReport
 }
 
 export const scopes = (scope?: string) => [...new Set(scope?.split(/\s+/).filter(Boolean))].sort().join(' ')

@@ -10,6 +10,121 @@ type Made = { id: string; key: string }
 
 test.describe.configure({ mode: 'serial' })
 
+test('an owner can inspect the live inventory before the first monitor report', async ({ page }) => {
+  await signIn(page, demo())
+  await page.goto('/app/tools/credentials')
+  await expect(page.getByText('No monitor report yet.', { exact: false })).toBeVisible()
+  await page.getByRole('list', { name: 'Connection credentials' }).getByRole('link', { name: /echo/ }).click()
+  await expect(page).toHaveURL(/\/connections\/echo$/)
+})
+
+test('credential health separates grant and access expiry and preserves the tool filters', async ({ page }) => {
+  await signIn(page, demo())
+  const date = (days: number) => new Date(Date.now() + days * 86400000).toISOString()
+  const upstreams = [
+    'echo',
+    'images',
+    'mail-stage',
+    'mail-prod',
+    'archive',
+    'billing',
+    'notebook',
+    'calendar',
+    'ideas',
+    'workflows',
+    'voice',
+    'clip',
+    'sheets',
+    'housing',
+    'finance',
+    'news',
+    'guides',
+    'requests',
+    'system',
+    'drive',
+    'backup',
+    'writer',
+    'support',
+    'metrics',
+    'storage',
+  ].map((id) => ({
+    id,
+    auth: id === 'images' ? 'oauth' : 'bearer',
+    enabled: !['metrics', 'storage'].includes(id),
+    status: 'live',
+    configured: true,
+    syncedAt: date(-1 / 48),
+    enrolled: id === 'images',
+    refreshable: id === 'images',
+    expiresAt: id === 'images' ? date(42) : null,
+  }))
+  const rows = upstreams.map(({ id }) => ({
+    id,
+    probe: ['echo', 'images', 'mail-stage', 'mail-prod'].includes(id) ? 'ok' : null,
+    grantExpiresAt: id === 'images' ? date(89) : id.startsWith('mail') ? date(75) : id === 'billing' ? date(7) : null,
+    source: id === 'images' ? 'UI8' : id.startsWith('mail') ? 'Reader log' : id === 'billing' ? 'operator' : null,
+    renewedAt: id === 'images' ? date(-1) : null,
+    alerts: id === 'billing' ? ['expiry'] : [],
+  }))
+  let observedAt = date(-1 / 4)
+  const methods: string[] = []
+  await page.route('**/api/credential-health**', (route) => {
+    methods.push(route.request().method())
+    return route.fulfill({
+      json: route.request().url().endsWith('/report') ? { report: { observedAt, rows } } : { upstreams },
+    })
+  })
+  await page.goto('/app/tools?q=echo&pinned=true')
+  const tabs = page.getByRole('navigation', { name: 'Tools' })
+  await tabs.getByRole('link', { name: 'Credentials' }).click()
+  const list = page.getByRole('list', { name: 'Connection credentials' })
+  await expect(list.getByRole('listitem')).toHaveCount(25)
+  await expect(list.getByRole('link', { name: /images/ })).toContainText('Automatic')
+  await expect(list.getByRole('link', { name: /mail-stage/ })).toContainText('Reader job')
+  await expect(page.getByRole('button', { name: /Unknown expiry/ })).toContainText('19')
+  await expect(list.getByRole('link', { name: /echo/ })).toHaveAttribute('href', '/app/connections/echo')
+  for (const width of [1440, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' })
+    await expect(tabs.getByRole('link', { name: 'Credentials' })).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    if (process.env.CREDENTIAL_SHOTS)
+      await page.screenshot({ path: `${process.env.CREDENTIAL_SHOTS}/gateway-credentials-${width}.png` })
+  }
+  await page.getByRole('button', { name: /Needs attention/ }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(list).toContainText('Expires in 7d')
+  await page.getByRole('button', { name: /Unknown expiry/ }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(19)
+  await page.getByLabel('Find a connection').fill('ECHO')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  observedAt = date(-2)
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(page.getByText(/over 36 hours old/)).toBeVisible()
+  expect(methods.length).toBeGreaterThanOrEqual(4)
+  expect(methods.every((method) => method === 'GET')).toBe(true)
+  await tabs.getByRole('link', { name: /Pins/ }).click()
+  await expect(page.getByLabel('Search tools by what they do')).toHaveValue('echo')
+  await expect(page).toHaveURL(/pinned=true/)
+})
+
+test('credential data stays out of agent and pack previews', async ({ page }) => {
+  await signIn(page, demo())
+  const calls: string[] = []
+  page.on('request', (req) => {
+    if (req.url().includes('/api/credential-health')) calls.push(req.url())
+  })
+  await page.goto('/app/tools/credentials?as=cl_example')
+  await expect(page.getByLabel('Search tools by what they do')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Credentials' })).toHaveCount(0)
+  await page.evaluate(() =>
+    localStorage.setItem('gw.scope', JSON.stringify({ kind: 'pack', name: 'test', title: 'Test' })),
+  )
+  await page.goto('/app/tools/credentials')
+  await expect(page.getByLabel('Search tools by what they do')).toBeVisible()
+  expect(calls).toEqual([])
+})
+
 test('Home shows what needs the owner, and the demand agents left behind', async ({ page }) => {
   await signIn(page, demo())
   await expect(page.getByText('1 change waits for your review.')).toBeVisible()

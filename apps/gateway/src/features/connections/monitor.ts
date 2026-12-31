@@ -29,10 +29,11 @@ import {
   type Monitor,
   scopes,
 } from './refresh.js'
+import { invalidReport, postReport, REPORT, readReport, saveReport } from './report.js'
 
 const ADMIN = '/api/system/credential-monitor'
 const HEALTH = '/api/credential-health'
-export const monitorPaths = [HEALTH, `${HEALTH}/*/refresh`]
+export const monitorPaths = [HEALTH, REPORT, `${HEALTH}/*/refresh`]
 
 export const monitorAuth = (vault: Vault, keys: Map<string, string>, access?: AccessOptions) =>
   authenticate({
@@ -87,7 +88,7 @@ const enroll = createRoute({
   tags,
   summary: 'Issue a credential monitor token',
   description:
-    'Owner only. Replaces the previous monitor. Its bearer token reads credential health and refreshes one enabled OAuth grant. The token is shown once.',
+    'Owner only. Replaces the previous monitor and its report. Its bearer token reads credential health, submits scheduled observations and refreshes one enabled OAuth grant. The token is shown once.',
   request: {
     body: {
       required: true,
@@ -200,6 +201,27 @@ export const registerMonitor = (app: OpenAPIHono, services: Services) => {
     await vault.remove(MONITOR)
     return c.body(null, 204)
   })
+  app.openapi(readReport, async (c) => {
+    requireOwner(c)
+    c.header('cache-control', 'private, no-store')
+    const report = (await vault.get<Monitor>(MONITOR))?.report ?? null
+    return c.json({ report, _links: linksOf(originOf(c), { self: REPORT }) }, 200)
+  })
+  app.openapi(
+    postReport,
+    async (c) => {
+      const caller = callerOf(c)
+      if (caller?.kind !== 'key' || caller.keyId !== MONITOR)
+        throw new ProblemError('forbidden', { detail: 'Only the enrolled monitor can publish a report.' })
+      const monitor = await authorized(c, vault)
+      if (!monitor) throw conflict()
+      await saveReport(services, monitor, c.req.valid('json'))
+      return c.json({ accepted: true as const, _links: linksOf(originOf(c), { self: REPORT }) }, 200)
+    },
+    (result) => {
+      if (!result.success) throw invalidReport()
+    },
+  )
   app.openapi(inventory, async (c) => {
     const monitor = await authorized(c, vault)
     const rows = await Promise.all(
