@@ -9,6 +9,7 @@
  */
 import { ResourceNotFoundError, ResourceTemplate, UriTemplate, type McpServer, type ReadResourceTemplateCallback, type Resource } from '@modelcontextprotocol/server'
 import { memorySkillFiles, SKILLS_EXTENSION_ID, SkillsExtension, type Skill, type SkillCatalog } from '@modelcontextprotocol/server/ext/skills'
+import { withToolsetsLine } from '../core/discovery.js'
 import type { McpPrompt } from './index.js'
 
 const HOUR = 3_600_000
@@ -19,18 +20,24 @@ const PLAYBOOK = /^[\w-]+\/references\/([\w-]+)\.md$/
 /** A skill with more references than this lists only its `SKILL.md` in `resources/list`; a folder read still names them all. */
 const LISTED_REFERENCES = 20
 
-/** A Markdown file's title (its first `# ` heading) and description (its first line of text). */
+/**
+ * A Markdown file's title (its first `# ` heading) and description (its first paragraph of text after any frontmatter
+ * and toolsets line, its wrapped lines joined: a paragraph wrapped at 120 columns would otherwise stop mid-sentence).
+ */
 const aboutOf = (text: string, fallback: string) => {
-  const lines = text.split('\n')
-  return { title: lines.find((line) => line.startsWith('# '))?.slice(2) ?? fallback, description: lines.find((line) => line && !line.startsWith('#')) ?? fallback }
+  const lines = text.replace(/^---\n[\s\S]*?\n---\n(\n[^\n]*`\?tools=[^\n]*\n)?/, '').split('\n')
+  const start = lines.findIndex((line) => line.trim() && !line.startsWith('#'))
+  const end = start < 0 ? -1 : lines.findIndex((line, index) => index > start && (!line.trim() || line.startsWith('#')))
+  const paragraph = start < 0 ? '' : lines.slice(start, end < 0 ? undefined : end).map((line) => line.trim()).join(' ')
+  return { title: lines.find((line) => line.startsWith('# '))?.slice(2) ?? fallback, description: paragraph || fallback }
 }
 
 /** What guideSkills read about each reference file, by URI: the catalog itself only knows sizes and digests. */
 const ABOUT = new WeakMap<SkillCatalog, Map<string, { title: string; description: string }>>()
 
-/** The guide's `skills/` files by path under it, each rendered by `fill`. */
+/** The guide's `skills/` files by path under it, each rendered by `fill`, with its toolsets line (the query: the agent knows its URL). */
 const skillFilesOf = (files: Map<string, string> | Record<string, string>, fill: (text: string) => string) =>
-  (files instanceof Map ? [...files] : Object.entries(files)).flatMap(([path, text]): [string, string][] => (path.startsWith(SKILLS) ? [[path.slice(SKILLS.length), fill(text)]] : []))
+  (files instanceof Map ? [...files] : Object.entries(files)).flatMap(([path, text]): [string, string][] => (path.startsWith(SKILLS) ? [[path.slice(SKILLS.length), withToolsetsLine(fill(text))]] : []))
 
 /** The one way the guide's skills are read: the SDK's loader, whose warnings name each skill it skips. */
 const loadSkills = (skills: [string, string][], onWarning?: (warning: { path: string; message: string }) => void) =>

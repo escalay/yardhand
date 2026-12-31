@@ -11,7 +11,7 @@
  * The owner asking for a pack (its address or the header) is answered as a write key of that pack would be.
  */
 import type { Context } from 'hono'
-import { type Caller, mintApiKey, type OAuth, ProblemError, SCOPES } from '../../kit/index.js'
+import { type Caller, DEFAULT_SCOPES, mintApiKey, type OAuth, ProblemError } from '../../kit/index.js'
 import type { CatalogRepo } from '../catalog/repo.js'
 import { type PackEntry, presented, resolveEntry } from '../packs/entries.js'
 import { noPack } from '../packs/names.js'
@@ -95,7 +95,7 @@ const challengeOf = (pointer: string | undefined) =>
     'error="invalid_token"',
     `error_description="${UNKNOWN_SIGN_IN}"`,
     ...(pointer ? [`resource_metadata="${pointer}"`] : []),
-    `scope="${SCOPES.join(' ')}"`,
+    `scope="${DEFAULT_SCOPES.join(' ')}"`,
   ].join(', ')
 
 export const OWNER: Principal = {

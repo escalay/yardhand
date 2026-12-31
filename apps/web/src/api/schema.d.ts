@@ -1688,7 +1688,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description Up, with the version it runs and what it serves. */
+        /**
+         * @description Up, with the version it runs and what it serves.
+         * @example {
+         *       "status": "ok",
+         *       "version": "0.6.10"
+         *     }
+         */
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -1752,7 +1758,7 @@ export interface components {
          * @description HAL `_links`: relation name → link. `self` is always present; follow links instead of building URLs.
          * @example {
          *       "self": {
-         *         "href": "https://api.example.com/api/v1/cooks/123"
+         *         "href": "https://api.example.com/api/v1/items/itm_1"
          *       }
          *     }
          */
@@ -1764,7 +1770,7 @@ export interface components {
             /**
              * Format: uri
              * @description Absolute URL to follow.
-             * @example https://api.example.com/api/v1/cooks/123
+             * @example https://api.example.com/api/v1/items/itm_1
              */
             href: string;
             /** @description What is at the other end, in a few words. */

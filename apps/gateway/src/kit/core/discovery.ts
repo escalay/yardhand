@@ -22,7 +22,7 @@
 import { createHash } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import type { Context, Hono } from 'hono'
-import type { CallAt, CliSpec } from './cli.js'
+import { TOOLSETS_META, type CallAt, type CliSpec } from './cli.js'
 import { originOf } from './hal.js'
 
 /** What a discovery document links to; the kit serves each of these. */
@@ -38,7 +38,7 @@ export const WELL_KNOWN = {
   health: '/api/health',
 } as const
 
-export const OPENAPI_TYPE = 'application/vnd.oai.openapi+json;version=3.1'
+export const OPENAPI_TYPE = 'application/vnd.oai.openapi+json;version=3.2'
 export const MARKDOWN_TYPE = 'text/markdown; charset=utf-8'
 
 // ---- Shared response rules ----
@@ -55,10 +55,10 @@ export const sha256 = (bytes: string | Uint8Array) => createHash('sha256').updat
 
 /**
  * A public metadata document: open CORS, an hour of caching, a strong ETag and `304` on `If-None-Match` (what the
- * Server Card and skills specs ask for; harmless for the rest).
+ * Server Card and skills specs ask for; harmless for the rest). `digest`: the body's `sha256`, when already taken.
  */
-export const sendPublic = (c: Context, body: string | Uint8Array, type: string) => {
-  const etag = `"${sha256(body).slice(0, 32)}"`
+export const sendPublic = (c: Context, body: string | Uint8Array, type: string, digest?: string) => {
+  const etag = `"${(digest ?? sha256(body)).slice(0, 32)}"`
   const headers = { 'content-type': type, 'cache-control': PUBLIC_CACHE, etag, ...CORS }
   // RFC 9110: If-None-Match compares weakly (W/ dropped), and * matches any
   const sent = c.req.header('if-none-match')?.split(',').map((value) => value.trim().replace(/^W\//, ''))
@@ -129,10 +129,10 @@ export const robotsTxt = ({ contentSignal = {}, crawl = false, sitemap, private:
 export const sitemapXml = (origin: string, paths: string[]) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((path) => `  <url><loc>${origin}${path.replace(/&/g, '&amp;')}</loc></url>`).join('\n')}\n</urlset>\n`
 
-/** `/.well-known/poppy.json` (Personal Agent Protocol draft 0.3, section 3): this origin is the organization and the issuer. */
+/** `/.well-known/poppy.json` (Personal Agent Protocol 1.0, section 3): this origin is the organization and the issuer. */
 export const poppyJson = (origin: string, { name, apis = [], protocols = [], scopes }: NonNullable<DiscoveryConfig['poppy']>, withIssuer: boolean) => ({
-  protocol_version: '0.3',
-  organization: { name, domain: new URL(origin).hostname },
+  protocol_version: '1.0',
+  organization: { name, domain: new URL(origin).host },
   ...(withIssuer
     ? {
         auth: {
@@ -173,6 +173,40 @@ export const frontmatterOf = (markdown: string) => {
   return { name: field('name'), description: field('description') }
 }
 
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n/
+
+/**
+ * The MCP toolsets a guide file says its tools are in (`toolsets: [core, flows]` in its frontmatter), lowercased;
+ * `undefined` when it names none.
+ *
+ * @example
+ * playbookToolsets('---\ntoolsets: [core, Flows]\n---\n# Sort mail') // → ['core', 'flows']
+ */
+export const playbookToolsets = (markdown: string) => {
+  const value = markdown.match(FRONTMATTER)?.[0].match(/^toolsets:\s*(.+)$/m)?.[1]
+  if (value === undefined) return undefined
+  const names = value.trim().replace(/^\[|\]$/g, '').split(',')
+  return [...new Set(names.map((name) => name.trim().replace(/^(['"])(.*)\1$/, '$2').toLowerCase()).filter(Boolean))]
+}
+
+/**
+ * The file with a line after its frontmatter saying how to connect for its toolsets, so no playbook spells the URL by
+ * hand; unchanged when it names none. Without `mcpUrl` (over MCP, where the agent knows its URL) the line names the query.
+ *
+ * @example
+ * withToolsetsLine(playbook, 'https://mail.example/mcp')
+ * // → '---\ntoolsets: [core, flows]\n---\n\nConnect to `https://mail.example/mcp?tools=core,flows` …\n\n# Sort mail …'
+ */
+export const withToolsetsLine = (markdown: string, mcpUrl?: string) => {
+  const sets = playbookToolsets(markdown)
+  if (!sets?.length) return markdown
+  const query = `?tools=${sets.join(',')}`
+  const named = `the ${sets.join(', ')} toolset${sets.length === 1 ? '' : 's'}`
+  const line = mcpUrl ? `Connect to \`${mcpUrl}${query}\` for this playbook's tools (${named}).` : `This playbook's tools are in ${named}: connect to the MCP URL with \`${query}\`.`
+  const end = markdown.match(FRONTMATTER)![0].length
+  return `${markdown.slice(0, end)}\n${line}\n${markdown.slice(end)}`
+}
+
 /**
  * A gzipped ustar archive of `files` (path → text) with fixed metadata, so the same files always give the same bytes
  * and the same digest. SKILL.md comes first; the skill's files sit at the root, as the discovery spec asks.
@@ -204,12 +238,13 @@ export const tarGz = (files: [string, string][]) => {
   return new Uint8Array(gzipSync(Buffer.concat(blocks), { level: 9 }))
 }
 
-export type SkillArtifact = { name: string; description: string; type: 'skill-md' | 'archive'; url: string; bytes: Uint8Array | string; mediaType: string }
+/** `digest`: `sha256` of `bytes`, when the maker took it once; otherwise each document that lists it takes it again. */
+export type SkillArtifact = { name: string; description: string; type: 'skill-md' | 'archive'; url: string; bytes: Uint8Array | string; digest?: string; mediaType: string }
 
 /** The index entry for each skill, its digest taken over the exact bytes its `url` serves. */
 export const skillsIndex = (origin: string, skills: SkillArtifact[]) => ({
   $schema: SKILLS_INDEX_SCHEMA,
-  skills: skills.map((skill) => ({ name: skill.name, type: skill.type, description: skill.description, url: origin + skill.url, digest: `sha256:${sha256(skill.bytes)}` })),
+  skills: skills.map((skill) => ({ name: skill.name, type: skill.type, description: skill.description, url: origin + skill.url, digest: `sha256:${skill.digest ?? sha256(skill.bytes)}` })),
 })
 
 // ---- MCP Server Card (SEP-2127) ----
@@ -252,7 +287,14 @@ export type AgentBrand = {
 /** `cookbook.example.com` + `cookbook` → `com.example.cookbook/cookbook`: the reverse-DNS name the card spec asks for. */
 export const reverseDnsName = (origin: string, name: string) => `${new URL(origin).hostname.split('.').reverse().join('.')}/${name}`
 
-export const serverCard = (origin: string, path: string, info: ServerCardInfo, protocolVersions: string[]) => ({
+/** A toolset as the catalogs list it: its name, its tools' names, and the bytes a model reads of them. */
+export type ToolsetSummary = { name: string; tools: string[]; bytes: number }
+
+/**
+ * The card; with `toolsets` (a server that has more than `core`), `_meta["api-kit/toolsets"]` lists each set with
+ * its size and the URL that selects it.
+ */
+export const serverCard = (origin: string, path: string, info: ServerCardInfo, protocolVersions: string[], toolsets: ToolsetSummary[] = []) => ({
   $schema: SERVER_CARD_SCHEMA,
   name: reverseDnsName(origin, info.name),
   version: info.version,
@@ -277,6 +319,7 @@ export const serverCard = (origin: string, path: string, info: ServerCardInfo, p
       supportedProtocolVersions: protocolVersions,
     },
   ],
+  ...(toolsets.length > 1 ? { _meta: { [TOOLSETS_META]: toolsets.map((set) => ({ name: set.name, tools: set.tools.length, bytes: set.bytes, url: `${origin}${path}?tools=${set.name}` })) } } : {}),
 })
 
 // ---- What an app has mounted, for the catalogs ----
@@ -290,10 +333,12 @@ type Mounted = {
   skills?: (origin: string) => SkillArtifact[]
   /** Builds the skill artifacts for an origin (they are rendered per origin and per data snapshot). */
   refreshSkills?: (origin: string, credentials?: Record<string, string>) => Promise<SkillArtifact[]>
-  mcp?: { path: string; card: (origin: string) => ReturnType<typeof serverCard>; tools: ToolLike[]; resources?: ResourceLike[] }
+  mcp?: { path: string; card: (origin: string) => ReturnType<typeof serverCard>; tools: ToolLike[]; resources?: ResourceLike[]; toolsets?: () => ToolsetSummary[] }
   brand?: AgentBrand
   /** The OAuth server's fixed origin (`createAgentApi` records its `issuerOf`): what publicly cached documents name. */
   publicOrigin?: (c: Context) => string
+  /** The app's one configured host name, never one a request named: MCP takes a browser's calls from it. */
+  hostname?: string
 }
 const mountedByApp = new WeakMap<object, Mounted>()
 
@@ -338,7 +383,7 @@ export const aiCatalog = (origin: string, config: AiCatalogConfig, mounted: Moun
         description: skill.description,
         type: skill.type === 'archive' ? 'application/agent-skills+gzip' : 'application/agent-skills+md',
         url: origin + skill.url,
-        digest: `sha256:${sha256(skill.bytes)}`,
+        digest: `sha256:${skill.digest ?? sha256(skill.bytes)}`,
         representativeQueries: config.queries.skills?.[skill.name] ?? config.queries.api,
       })),
     ],
