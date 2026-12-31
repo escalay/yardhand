@@ -1,5 +1,5 @@
 /** Upstreams in the database: the only queries on this table. */
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, exists } from 'drizzle-orm'
 import type { Db } from '../../kit/index.js'
 import { type UpstreamRow, upstreams } from './schema.js'
 
@@ -14,6 +14,21 @@ export const upstreamsRepo = (db: Db) => {
   return {
     list: () => db.select().from(upstreams).orderBy(asc(upstreams.id)),
     get: async (id: string) => (await db.select().from(upstreams).where(eq(upstreams.id, id)))[0],
+    sameBearer: (id: string, url: string) =>
+      exists(
+        db
+          .select({ id: upstreams.id })
+          .from(upstreams)
+          .where(
+            and(
+              eq(upstreams.id, id),
+              eq(upstreams.url, url),
+              eq(upstreams.kind, 'mcp'),
+              eq(upstreams.enabled, true),
+              eq(upstreams.auth, 'bearer'),
+            ),
+          ),
+      ),
     create: (draft: UpstreamDraft) =>
       db.insert(upstreams).values({ ...draft, status: 'new', toolCount: 0, createdAt: now(), updatedAt: now() }),
     update: (id: string, change: UpstreamChange) =>

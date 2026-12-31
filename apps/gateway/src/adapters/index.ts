@@ -121,6 +121,7 @@ export const createAdapters = (
     sample: sampleAdapter(),
   }
   return {
+    prepareBearer: mcp.prepare,
     for: (kind: string): Adapter => {
       const adapter = byKind[kind as UpstreamKind]
       if (!adapter) throw new ProblemError('bad_request', { detail: `No adapter for upstream kind "${kind}" yet.` })
