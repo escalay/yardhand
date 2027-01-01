@@ -97,7 +97,7 @@ const Credential = ({ row, now, stale }: { row: CredentialRow; now: number; stal
             title={new Date(observation.renewedAt).toUTCString()}
             className="block text-xs text-muted-foreground"
           >
-            Renewed {ago(observation.renewedAt, now)}
+            {oauth ? 'Grant renewed' : 'Renewed'} {ago(observation.renewedAt, now)}
           </time>
         )}
       </div>
@@ -176,7 +176,7 @@ export const CredentialsPage = ({ search }: { search: ToolsSearch }) => {
           </Button>
         }
       >
-        Refresh reads the latest reports without changing credentials.
+        Yardhand can refresh access tokens. Only the provider can extend a grant.
       </PageHeader>
       <ToolsTabs active="credentials" search={search} />
       {health.error ? (
@@ -279,7 +279,7 @@ export const CredentialsPage = ({ search }: { search: ToolsSearch }) => {
                 ))}
               </ul>
               <p className="mt-3 text-xs text-muted-foreground">
-                Unknown means no date was reported. An access token can expire before its grant.
+                Unknown means no date was reported. Refresh reloads both reports without changing credentials.
               </p>
             </div>
           ) : (

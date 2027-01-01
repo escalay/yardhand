@@ -64,7 +64,7 @@ Scripts use REST: `GET /api/tools?q=…` to find a tool, `POST /api/calls` to ru
 To let a scheduled job replace a single MCP server's bearer key, see [Rotate an upstream key](docs/rotation.md).
 Open **Tools → Credentials** at `/app/tools/credentials` as the owner to check each connection,
 see which credentials need attention and inspect the last scheduled report. To publish provider
-deadlines and renew one OAuth grant, see [Monitor credentials](docs/credential-health.md).
+deadlines and refresh access to one OAuth connection, see [Monitor credentials](docs/credential-health.md).
 
 ## How it fits together
 

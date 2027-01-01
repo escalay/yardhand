@@ -154,13 +154,14 @@ sequenceDiagram
 ```
 
 An owner can also [authorize a scheduled monitor](credential-health.md) to check credential health
-and refresh one OAuth grant ahead of expiry. The gateway checks the issuer and scope, stores the
+and refresh one OAuth access token ahead of expiry. The gateway checks the issuer and scope, stores the
 rotated tokens in the vault and verifies the upstream tool list. The monitor sees no upstream keys.
 
 The monitor publishes a timestamped report of provider checks to `POST /api/credential-health/report`.
 The gateway keeps one report in the sealed enrollment and rejects out-of-order writes. The owner sees
 it in **Tools → Credentials** at `/app/tools/credentials`. That page reads the report and the live
-inventory separately. A scheduled observation cannot overwrite the upstream's authentication or status.
+inventory separately. The owner sees provider grant deadlines separately from the shorter access token
+lifetime. A scheduled observation cannot overwrite the upstream's authentication or status.
 
 ### F. An upstream changes its tools
 
