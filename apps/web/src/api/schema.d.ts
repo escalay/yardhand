@@ -327,7 +327,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a credential monitor token
-         * @description Owner only. Replaces the previous monitor and its report. Its bearer token reads credential health, submits scheduled observations and refreshes one enabled OAuth grant. The token is shown once.
+         * @description Owner only. Replaces the previous monitor and its report. Its bearer token reads credential health, submits scheduled observations and refreshes access for one OAuth connection. The token is shown once.
          */
         post: operations["enrollCredentialMonitor"];
         /**
@@ -394,8 +394,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Refresh the enrolled OAuth grant
-         * @description The owner or credential monitor can renew the enrolled grant once per day. Requires an existing refresh token. Never starts an interactive sign-in.
+         * Refresh the enrolled OAuth access token
+         * @description The owner or credential monitor can refresh access once per day. Check the provider separately for grant expiry. Requires an existing refresh token. Never starts an interactive sign-in.
          */
         post: operations["refreshUpstreamGrant"];
         delete?: never;
@@ -1824,7 +1824,7 @@ export interface components {
          * @description Up, with the version it runs and what it serves.
          * @example {
          *       "status": "ok",
-         *       "version": "0.7.1"
+         *       "version": "0.8.0"
          *     }
          */
         Health: {
@@ -2520,7 +2520,7 @@ export interface components {
             }[];
             _links: components["schemas"]["Links"];
         };
-        /** @description The renewed grant and its known access expiry. */
+        /** @description The refresh result and the new access token expiry, when known. */
         RefreshedGrant: {
             /** @enum {boolean} */
             refreshed: true;
@@ -6204,7 +6204,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Grant refreshed. */
+            /** @description Access token refreshed. */
             200: {
                 headers: {
                     [name: string]: unknown;

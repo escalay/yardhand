@@ -1,6 +1,6 @@
 # Monitor credentials
 
-A scheduler can check every upstream and renew one OAuth connection without holding an owner key.
+A scheduler can check every upstream and refresh access to one OAuth connection without holding an owner key.
 The gateway stores the provider's tokens. The scheduler needs only its own monitor token.
 
 ## Set up the monitor
@@ -20,8 +20,15 @@ The gateway stores the provider's tokens. The scheduler needs only its own monit
 ## Read the owner dashboard
 
 Open **Tools → Credentials** at `/app/tools/credentials`. The owner sees the current gateway catalog
-alongside the most recent scheduled checks. An access token can have a different deadline from the
-provider grant. Check both dates and the time of the last report. Reports older than 36 hours are stale.
+alongside the most recent scheduled checks. **Access auto-refresh** means Yardhand can request a new
+access token. Only the provider can extend the grant. For example, UI8 can issue a one-hour access
+token while the grant lasts 90 days. An idle connection can show an elapsed access expiry until the
+next call refreshes it.
+
+For refreshable OAuth connections, the provider grant date drives alerts, sorting and the unknown
+expiry count. If the monitor has no grant date, the dashboard shows **Unknown**. A recent successful
+identity check can confirm access while the catalog is overdue for sync. A failed identity check or
+missing credential still needs attention. Check the observation time. Reports older than 36 hours are stale.
 
 Only the owner can read `GET /api/credential-health/report`. It returns `report: null` until the monitor
 submits a report. Replacing or revoking the enrollment clears the previous report. The live inventory
@@ -42,7 +49,9 @@ For the approved upstream, check both `enrolled` and `refreshable`. When renewal
 `/api/credential-health/{id}/refresh`. The gateway makes one refresh exchange using the existing registration,
 keeps the previous refresh token if the issuer omits its replacement and checks the scope. It saves the result
 before checking the tool list because the provider may already have retired the previous credential.
-Check the returned expiry and use a separate read-only client for any provider-specific identity check.
+The returned expiry belongs to the access token. Use a separate read-only client to verify the identity,
+granted scopes and provider deadline before and after the exchange. If the deadline stays fixed, plan
+for fresh consent before that date. Avoid a new exchange on every scheduled check.
 
 ## Publish a scheduled report
 
@@ -70,6 +79,7 @@ accepted one, at most 30 minutes old and at most two minutes ahead of gateway ti
 
 - Use `ok`, `failed` or null for a probe. Send both the grant expiry and its source, or null for both.
   The allowed sources are `UI8`, `Reader log` and `operator`.
+- Use `renewedAt` for a confirmed grant extension. Leave it null when only the access token changed.
 - Use only these alert codes, once each, in `alerts` — `catalog`, `sync`, `configuration`, `identity`,
   `renewal`, `expiry`, `availability` and `date`. Never include messages, URLs or provider responses.
 - A 409 carries a reason. For `stale_report`, take a new observation. For `unknown_upstream`, check the

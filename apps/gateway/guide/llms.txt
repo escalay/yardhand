@@ -20,9 +20,11 @@
   is an `/api` route too, but those routes answer only the owner's key: a client key gets 403.
 - The owner or a dedicated monitor can read `GET /api/credential-health`. A null expiry is unknown.
   Only the owner can enroll one upstream at `POST /api/system/credential-monitor`. A monitor may use
-  `POST /api/credential-health/{id}/refresh` for that OAuth grant alone. Never request its token in chat.
+  `POST /api/credential-health/{id}/refresh` to refresh its OAuth access token. Never request its token in chat.
 - The monitor publishes scheduled observations to `POST /api/credential-health/report`. Only the owner can
   read `GET /api/credential-health/report` or open Tools → Credentials at `/app/tools/credentials`.
+  Use the report’s `grantExpiresAt` for renewable OAuth deadlines. The gateway’s `expiresAt` describes
+  the access token. A successful refresh does not prove that the provider extended the grant.
   Check the observation time. The report supplements the gateway's live health and may be absent.
 
 ## Manuals, playbooks and links

@@ -88,7 +88,7 @@ const enroll = createRoute({
   tags,
   summary: 'Issue a credential monitor token',
   description:
-    'Owner only. Replaces the previous monitor and its report. Its bearer token reads credential health, submits scheduled observations and refreshes one enabled OAuth grant. The token is shown once.',
+    'Owner only. Replaces the previous monitor and its report. Its bearer token reads credential health, submits scheduled observations and refreshes access for one OAuth connection. The token is shown once.',
   request: {
     body: {
       required: true,
@@ -152,9 +152,9 @@ const renew = createRoute({
   path: `${HEALTH}/{id}/refresh`,
   operationId: 'refreshUpstreamGrant',
   tags,
-  summary: 'Refresh the enrolled OAuth grant',
+  summary: 'Refresh the enrolled OAuth access token',
   description:
-    'The owner or credential monitor can renew the enrolled grant once per day. Requires an existing refresh token. Never starts an interactive sign-in.',
+    'The owner or credential monitor can refresh access once per day. Check the provider separately for grant expiry. Requires an existing refresh token. Never starts an interactive sign-in.',
   request: {
     params: z.object({ id: z.string().min(1).max(40).openapi({ description: 'The enrolled upstream ID.' }) }),
   },
@@ -162,8 +162,8 @@ const renew = createRoute({
     200: ok(
       z
         .object({ refreshed: z.literal(true), expiresAt: z.iso.datetime().nullable(), _links: LinksSchema })
-        .openapi('RefreshedGrant', { description: 'The renewed grant and its known access expiry.' }),
-      'Grant refreshed.',
+        .openapi('RefreshedGrant', { description: 'The refresh result and the new access token expiry, when known.' }),
+      'Access token refreshed.',
     ),
     ...problemResponses(400, 401, 403, 409, 429, 503),
   },

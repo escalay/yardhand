@@ -56,7 +56,7 @@ test('credential health separates grant and access expiry and preserves the tool
     syncedAt: date(-1 / 48),
     enrolled: id === 'images',
     refreshable: id === 'images',
-    expiresAt: id === 'images' ? date(42) : null,
+    expiresAt: id === 'images' ? date(1 / 24) : null,
   }))
   const rows = upstreams.map(({ id }) => ({
     id,
@@ -79,7 +79,11 @@ test('credential health separates grant and access expiry and preserves the tool
   await tabs.getByRole('link', { name: 'Credentials' }).click()
   const list = page.getByRole('list', { name: 'Connection credentials' })
   await expect(list.getByRole('listitem')).toHaveCount(25)
-  await expect(list.getByRole('link', { name: /images/ })).toContainText('Automatic')
+  const oauth = list.getByRole('link', { name: /images/ })
+  await expect(oauth).toContainText('Access auto-refresh')
+  await expect(oauth).toContainText('Grant renewed yesterday')
+  await expect(oauth).toContainText('Identity verified')
+  await expect(oauth).not.toContainText('Expires in')
   await expect(list.getByRole('link', { name: /mail-stage/ })).toContainText('Reader job')
   await expect(page.getByRole('button', { name: /Unknown expiry/ })).toContainText('19')
   await expect(list.getByRole('link', { name: /echo/ })).toHaveAttribute('href', '/app/connections/echo')
@@ -94,6 +98,14 @@ test('credential health separates grant and access expiry and preserves the tool
   await page.getByRole('button', { name: /Needs attention/ }).click()
   await expect(list.getByRole('listitem')).toHaveCount(1)
   await expect(list).toContainText('Expires in 7d')
+  const images = upstreams.find((row) => row.id === 'images')
+  if (!images) throw new Error('Missing fixture')
+  images.expiresAt = date(-1 / 24)
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.getByRole('button', { name: /^All / }).click()
+  await expect(oauth.locator('time').nth(1)).toHaveAttribute('datetime', images.expiresAt)
+  await expect(oauth).toContainText('Identity verified')
+  await expect(oauth).not.toContainText('Expired')
   await page.getByRole('button', { name: /Unknown expiry/ }).click()
   await expect(list.getByRole('listitem')).toHaveCount(19)
   await page.getByLabel('Find a connection').fill('ECHO')

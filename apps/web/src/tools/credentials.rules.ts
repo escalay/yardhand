@@ -28,7 +28,10 @@ const assess = (
   const disabled = connection?.enabled === false
   const access = connection?.auth === 'oauth' ? connection.expiresAt : null
   const grant = observation?.grantExpiresAt
-  const earliest = Math.min(access ? Date.parse(access) : Infinity, grant ? Date.parse(grant) : Infinity)
+  // The SDK can refresh an expired access token on the next call without extending the grant.
+  const renewable = connection?.auth === 'oauth' && connection.refreshable
+  const verified = renewable && observation?.probe === 'ok' && report && !staleReport(report.observedAt, now)
+  const earliest = Math.min(!renewable && access ? Date.parse(access) : Infinity, grant ? Date.parse(grant) : Infinity)
   const unknown = Boolean(connection?.enabled) && !Number.isFinite(earliest)
   const alerts = new Set<string>()
   if (disabled && observation?.alerts.includes('availability')) alerts.add('Switched off since last check')
@@ -36,16 +39,19 @@ const assess = (
   if (connection?.enabled) {
     if (connection.configured === false) alerts.add(alertLabels.configuration)
     if (connection.status !== 'live') alerts.add(alertLabels.catalog)
-    else if (!connection.syncedAt || now - Date.parse(connection.syncedAt) > 6 * hour) alerts.add(alertLabels.sync)
+    else if (!verified && (!connection.syncedAt || now - Date.parse(connection.syncedAt) > 6 * hour))
+      alerts.add(alertLabels.sync)
     if (report && !observation) alerts.add('Missing from report')
     if (observation?.probe === 'failed') alerts.add(alertLabels.identity)
     if (connection.enrolled && !connection.refreshable) alerts.add(alertLabels.renewal)
   }
   if (!disabled) {
-    if (earliest <= now) alerts.add('Expired')
-    else if (earliest <= now + 30 * day) alerts.add(`Expires in ${Math.ceil((earliest - now) / day)}d`)
+    if (earliest <= now) alerts.add(renewable ? 'Grant expired' : 'Expired')
+    else if (earliest <= now + 30 * day)
+      alerts.add(`${renewable ? 'Grant expires' : 'Expires'} in ${Math.ceil((earliest - now) / day)}d`)
     for (const code of observation?.alerts ?? []) {
-      if (code === 'expiry' && earliest <= now + 30 * day) continue
+      if (code === 'expiry' && (renewable || earliest <= now + 30 * day)) continue
+      if (code === 'sync' && verified) continue
       alerts.add(alertLabels[code])
     }
   }
@@ -74,7 +80,7 @@ export const renewalOf = ({ connection, observation }: CredentialRow) => {
   if (!connection?.enabled) return '—'
   if (connection.auth === 'oauth') {
     if (!connection.enrolled) return 'Not enrolled'
-    return connection.refreshable ? 'Automatic' : 'Approval needed'
+    return connection.refreshable ? 'Access auto-refresh' : 'Approval needed'
   }
   return observation?.source === 'Reader log' ? 'Reader job' : 'Unverified'
 }
