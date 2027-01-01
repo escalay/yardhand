@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/escalay/yardhand/compare/v0.8.0...v0.8.1) (2027-01-01)
+
+
+### Fixes
+
+* use provider grant deadlines for renewable OAuth connections ([d1d5acd](https://github.com/escalay/yardhand/commit/d1d5acded6acc7cd11be24d68d7e1d7b4e1c0e3c))
+
 ## [0.8.0](https://github.com/escalay/yardhand/compare/v0.7.1...v0.8.0) (2026-12-31)
 
 
